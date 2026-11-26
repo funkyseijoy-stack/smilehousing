@@ -2657,6 +2657,7 @@
     <h3 style="margin:0 0 6px;">履歴を編集</h3>
     <div class="addform" style="flex-direction:column; align-items:stretch;">
       <div class="muted" id="spEditInfo" style="font-size:.85rem;"></div>
+      <button type="button" class="btn" id="spEditDraw" hidden style="width:100%;">✏️ この図面・写真に書き込む</button>
       <div id="spEditToNoteBox" hidden style="border:1px solid var(--border); border-radius:12px; padding:10px; background:var(--surface-2, #faf7f2);">
         <button type="button" class="btn" id="spEditToNote" style="width:100%;">📝 記録に変えて内容を編集（写真の追加・文章）</button>
         <div class="muted" style="font-size:.85rem; margin-block-start:6px;">このカードを打合せ記録にして、記録の入力画面で写真を足したり、文章を書いたりできます。いまの写真は記録の添付になります。</div>
@@ -14977,6 +14978,9 @@
     document.getElementById("spEditMemo").value = p.memo||"";
     document.getElementById("spEditNote").hidden = !(isNote && p.source && p.source.noteId);
     document.getElementById("spEditToNoteBox").hidden = !specCanBecomeNote(p);
+    // 図面・写真そのものに書き込む（プランボード。保存のときに「上書き」か「別で保存」を選べる）
+    var canDraw = !isNote && specDrawable({url:p.url, contentType:p.contentType, name:p.fileName});
+    document.getElementById("spEditDraw").hidden = !canDraw;
     // 色見本カード（画像の写真・プランボードだけ）
     var canSw = !isNote && !!p.url && String(p.contentType||"").indexOf("image/")===0;
     var sw = p.swatch || {};
@@ -21910,6 +21914,16 @@
     document.getElementById("spEditSwImg").addEventListener("click", swPickColor);
     document.getElementById("spEditClose").addEventListener("click", closeSpecEdit);
     document.getElementById("spEditToNote").addEventListener("click", function(){ if(spEditId) convertSpecToNote(spEditId); });
+    document.getElementById("spEditDraw").addEventListener("click", function(){
+      var p = spEditId && state.specPhotos.find(function(x){ return x.id===spEditId; });
+      if(!p) return;
+      var k = "spedit:"+p.id+":0";
+      specDrawReg[k] = { url:p.url, isPdf: String(p.contentType||"").indexOf("pdf")>=0 || /\.pdf$/i.test(p.fileName||""), name:p.fileName||"",
+        scope:p.scope, category:p.category||null, roomId:p.roomId||null, side:p.side||null, src:{kind:"spec", photoId:p.id} };
+      closeSpecEdit();
+      pb.startEdit = true; // 開いたらすぐ書ける状態に
+      openSpecDraw(k);
+    });
     document.getElementById("spEditNote").addEventListener("click", function(){
       var p = state.specPhotos.find(function(x){ return x.id===spEditId; });
       var nid = p && p.source && p.source.noteId;
