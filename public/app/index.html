@@ -11298,6 +11298,7 @@
     (function(){
       if(sent[type]){
         if(type==="estimate" && sent.estimate.ref){ goToOkaiEstimates(c.projectId, sent.estimate.ref); return; }
+        if(type==="estreq"){ retryFailedEstReqDrafts(holder.sent && holder.sent.estreq); return; }
         toast("すでに登録済みです"); return;
       }
       var content = "【"+label+"】"+c.what;
@@ -13780,6 +13781,49 @@
     });
     return out;
   }
+  // すでに見積依頼を作ってあるカード・記録で、Gmail下書きに失敗して「未依頼」のまま残っている依頼があれば、
+  // 下書きだけを作り直す（Google連携が切れていた時などのやり直し用）
+  function retryFailedEstReqDrafts(rec){
+    var ids = rec ? ((rec.refs && rec.refs.length) ? rec.refs : [rec.ref]) : [];
+    var pend = state.requests.filter(function(r){ return ids.indexOf(r.id)>=0 && !r.deletedAt && r.status==="未依頼" && (r.method||"gmail")==="gmail"; });
+    if(!pend.length){ toast("すでに見積依頼を作ってあります（下書きも作成済みです）。Gmailの下書きフォルダーをご確認ください"); return; }
+    var names = pend.map(function(r){ var v = vendorById(r.vendorId); return v ? v.name : "業者"; });
+    askChoice("Gmailの下書きを作り直しますか？",
+      "この見積依頼は作ってありますが、Gmailの下書きができていない業者があります：\n"+names.join("、")+"\n（Googleとの連携が切れていた時などに起こります）",
+      [{label:"✉️ 下書きを作り直す", value:"go"}],
+      function(v){ if(v==="go") doRetryEstReqDrafts(pend); });
+  }
+  async function doRetryEstReqDrafts(pend){
+    toast("Gmail下書きを作っています…");
+    var ok = [], fail = [], noMail = [], draftIds = [];
+    for(var k=0;k<pend.length;k++){
+      var r = pend[k], v = vendorById(r.vendorId) || {name:"業者"}, proj = projectById(r.projectId) || {name:""};
+      var part = r.part || null, content = r.content || "";
+      var atts = (r.files||[]).filter(function(f){ return f && f.url; }).map(function(f){
+        return { filename:f.name||"添付", mimeType:f.contentType||"application/octet-stream", url:f.url };
+      });
+      var lines = ["お世話になっております。住まいるハウジングです。","",
+        "下記の件につきまして、お見積りをお願いしたくご連絡いたしました。","",
+        "案件："+proj.name].concat(part&&part.label?["部位："+part.label]:[]).concat(["内容："+content, "",
+        "添付の資料等をご確認のうえ、ご対応のほどよろしくお願いいたします。",
+        "","株式会社 住まいるハウジング","釧路市緑ケ岡２丁目38番5号","TEL:0154-68-5797 FAX:0154-68-5798"]);
+      if(!v.email) noMail.push(v.name);
+      try{
+        var res = await gmailCreateDraft({ to: v.email?[v.email]:[], subject: "【見積依頼】"+proj.name+(part&&part.label?"　"+part.label:""), body: lines.join("\n"), attachments: atts });
+        var payload = (res && res.payload) || {};
+        if(payload.threadId) r.gmailThreadId = payload.threadId;
+        if(payload.messageId) draftIds.push(payload.messageId);
+        r.status = "依頼済み"; r.requestedAt = todayStr(); r.requestedBy = r.requestedBy || state.currentUser || "";
+        await saveDoc("requests", r.id, r);
+        ok.push(v.name);
+      }catch(e){ fail.push(v.name+"（"+((e && (e.userMessage||e.message))||"失敗")+"）"); }
+    }
+    render();
+    var msg = "Gmail下書きを"+ok.length+"件作りました（送信はしていません）";
+    if(noMail.length) msg += "。メール未登録："+noMail.join("、");
+    if(fail.length) msg += "。⚠ 作れなかった業者："+fail.join("、");
+    if(ok.length) offerOpenDrafts("✅ 下書きを作り直しました", msg, draftIds); else toast("⚠ 下書きを作れませんでした："+fail.join("、"), 12000);
+  }
   async function makeEstReqWithDrafts(proj, content, part, files, vendors, sourceNoteId, sourceCard){
     var reqs = [];
     vendors.forEach(function(vendor){
@@ -13873,7 +13917,7 @@
     var note = state.meetingNotes.find(function(n){ return n.id===noteId; });
     if(!note){ toast("打合せ記録が見つかりません"); return; }
     var info = noteSentInfo(note);
-    if(info.estreq){ toast("すでに見積依頼が登録済みです"); return; }
+    if(info.estreq){ retryFailedEstReqDrafts(note.sent && note.sent.estreq); return; }
     var content = (note.content||"").trim();
     if(!content){
       var alt = [note.title, note.talk, note.decided, note.message];
