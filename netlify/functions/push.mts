@@ -1,6 +1,7 @@
 import type { Context, Config } from "@netlify/functions";
 import { getStore } from "@netlify/blobs";
 import webpush from "web-push";
+import { sendNotifyMail } from "../lib/google.mts";
 import { getVapid, subIdOf, listSubs, listAllSubs, publicSub, saveSub, isActive, PUSH_MAX_PER_PROJECT } from "../lib/push.mts";
 
 // お客様のスマホへのプッシュ通知の登録（/api/push、2026年11月〜）。送るのは netlify/lib/line-queue.mts（LINEのお知らせと同じ時）。
@@ -104,6 +105,24 @@ export default async (req: Request, context: Context) => {
   };
   delete doc.disabledAt; delete doc.disabledWhy;
   await saveSub(doc);
+  // 新しい端末の登録だけ、スタッフへメールで知らせる（登録し直しは知らせない。失敗しても登録は止めない）
+  if (!cur) {
+    try {
+      const who = String(project.name || project.customer || projectId);
+      const ua = doc.ua;
+      const dev = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "その他の端末";
+      const pageName = page === "kiroku" ? "お打合せの記録ページ" : "おうちノート";
+      const total = (await listSubs(projectId)).filter(isActive).length;
+      const jst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 16);
+      await sendNotifyMail(
+        `【通知の登録】${who}`,
+        `${who} のお客様が、スマホの通知を受け取る登録をしました。\n\n` +
+        `お名前：${doc.name || "（未入力）"}\n端末：${dev}\nページ：${pageName}\n日時：${jst}\n` +
+        `この案件で通知が届く端末：${total}台\n\n` +
+        `住まいるアプリの案件の「おうちノート連携」タブ「📣 お客様へのお知らせ」で、この方を「🔔 通知で届く」にすると、LINEは送らず通知だけになります。`
+      );
+    } catch (e) { console.log("push notify mail failed", e); }
+  }
   return json({ ok: true, id, name: doc.name });
 };
 
