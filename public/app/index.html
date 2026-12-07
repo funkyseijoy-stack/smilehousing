@@ -6644,12 +6644,112 @@
   // ヒアリングタブの「お家のイメージ」（imageBoard 全部。お客様の追加・イメージ集のいいね・スタッフの写真。新しい順）
   function imageCellHtml(p){
     var cust = p.by==="customer", gal = p.source==="gallery";
-    return '<div class="specphoto"><img loading="lazy" decoding="async" src="'+escapeHtml(p.thumbUrl||p.url)+'" alt="">'+
+    return '<div class="specphoto" data-pvplace="'+escapeHtml(p.place||"")+'"><img loading="lazy" decoding="async" src="'+escapeHtml(p.thumbUrl||p.url)+'" alt="">'+
       '<a href="'+escapeHtml(p.url)+'" target="_blank" rel="noopener" style="position:absolute; inset:0;"></a>'+
       '<span class="spby'+(cust?' cust':'')+'">'+(gal?'🩷 '+escapeHtml(p.galleryGroup||"イメージ集"):(cust?'お客様':'スタッフ'))+'</span>'+
       '<button class="spdel" data-delimageboard="'+escapeHtml(p.id)+'">×</button>'+
       (p.note?'<span class="spnote" title="'+escapeHtml(p.note)+'">💬 '+escapeHtml(p.note)+'</span>':'')+'</div>';
   }
+  // ===== 写真を次々に見る画面（お家のイメージ・おうちアルバム・参考写真） =====
+  // 写真を押すと全画面で開き、◀▶・左右のスワイプ・キーボードの矢印で同じ欄の写真を順に見る。
+  // 並びは画面に出ている順（その欄の中の .specphoto の順）。データは変えない。
+  var PV_WRAPS = ["galLikeWrap","imageBoardWrap","refPhotoCategoryWrap","albumPhotoCategoryWrap"];
+  var pv = { items:[], i:0, el:null };
+  function pvBuild(){
+    if(pv.el) return pv.el;
+    var st = document.createElement("style");
+    st.textContent = '#pvView{position:fixed;inset:0;z-index:300;background:rgba(15,13,12,.94);display:flex;flex-direction:column;color:#fff;touch-action:pan-y;}'+
+      '#pvView[hidden]{display:none;}'+
+      '#pvView .pvtop{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 8px;}'+
+      '#pvView .pvcnt{font-weight:700;font-size:1rem;}'+
+      '#pvView .pvlab{font-size:.9rem;opacity:.85;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}'+
+      '#pvView .pvbtn{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:999px;padding:8px 14px;font-size:.95rem;font-weight:700;cursor:pointer;text-decoration:none;white-space:nowrap;}'+
+      '#pvView .pvstage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;}'+
+      '#pvView .pvstage img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;}'+
+      '#pvView .pvnav{position:absolute;top:50%;transform:translateY(-50%);width:56px;height:56px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:1.6rem;cursor:pointer;}'+
+      '#pvView .pvnav:disabled{opacity:.25;cursor:default;}'+
+      '#pvView .pvprev{left:12px;} #pvView .pvnext{right:12px;}'+
+      '#pvView .pvnote{padding:10px 16px calc(env(safe-area-inset-bottom) + 14px);font-size:1rem;line-height:1.6;max-height:28vh;overflow:auto;white-space:pre-wrap;}'+
+      '#pvView .pvnote:empty{display:none;}'+
+      '@media (max-width:760px){#pvView .pvnav{width:44px;height:44px;font-size:1.3rem;} #pvView .pvprev{left:6px;} #pvView .pvnext{right:6px;}}';
+    document.head.appendChild(st);
+    var el = document.createElement("div");
+    el.id = "pvView"; el.hidden = true;
+    el.innerHTML = '<div class="pvtop"><span class="pvcnt"></span><span class="pvlab"></span>'+
+      '<a class="pvbtn pvopen" target="_blank" rel="noopener">別タブで開く</a><button type="button" class="pvbtn pvclose">✕ 閉じる</button></div>'+
+      '<div class="pvstage"><img alt=""><button type="button" class="pvnav pvprev" aria-label="前の写真">◀</button><button type="button" class="pvnav pvnext" aria-label="次の写真">▶</button></div>'+
+      '<div class="pvnote"></div>';
+    document.body.appendChild(el);
+    el.querySelector(".pvclose").addEventListener("click", pvClose);
+    el.querySelector(".pvprev").addEventListener("click", function(){ pvGo(-1); });
+    el.querySelector(".pvnext").addEventListener("click", function(){ pvGo(1); });
+    el.querySelector(".pvstage").addEventListener("click", function(e){ if(e.target.classList.contains("pvstage")) pvClose(); });
+    var sx = null, sy = null;
+    el.addEventListener("touchstart", function(e){ if(e.touches.length===1){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; } else sx = null; }, {passive:true});
+    el.addEventListener("touchend", function(e){
+      if(sx===null) return;
+      var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
+      if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) pvGo(dx < 0 ? 1 : -1);
+    });
+    document.addEventListener("keydown", function(e){
+      if(!pv.el || pv.el.hidden) return;
+      if(e.key==="ArrowRight"){ pvGo(1); e.preventDefault(); }
+      else if(e.key==="ArrowLeft"){ pvGo(-1); e.preventDefault(); }
+      else if(e.key==="Escape"){ pvClose(); }
+    });
+    pv.el = el;
+    return el;
+  }
+  function pvShow(){
+    var el = pv.el, it = pv.items[pv.i];
+    if(!it) return;
+    el.querySelector(".pvstage img").src = it.url;
+    el.querySelector(".pvcnt").textContent = (pv.i+1)+" / "+pv.items.length;
+    el.querySelector(".pvlab").textContent = it.label || "";
+    el.querySelector(".pvnote").textContent = it.note || "";
+    el.querySelector(".pvopen").href = it.url;
+    el.querySelector(".pvprev").disabled = pv.i<=0;
+    el.querySelector(".pvnext").disabled = pv.i>=pv.items.length-1;
+    [pv.i-1, pv.i+1].forEach(function(k){ var n = pv.items[k]; if(n){ var im = new Image(); im.src = n.url; } }); // 前後を先に読む
+  }
+  function pvGo(d){
+    var n = pv.i + d;
+    if(n<0 || n>=pv.items.length) return;
+    pv.i = n; pvShow();
+  }
+  function pvOpen(items, i){
+    if(!items.length) return;
+    pvBuild();
+    pv.items = items; pv.i = Math.max(0, Math.min(i, items.length-1));
+    pv.el.hidden = false;
+    document.body.style.overflow = "hidden";
+    pvShow();
+  }
+  function pvClose(){
+    if(!pv.el) return;
+    pv.el.hidden = true;
+    pv.el.querySelector(".pvstage img").src = "";
+    document.body.style.overflow = "";
+  }
+  document.addEventListener("click", function(e){
+    var a = e.target.closest && e.target.closest(".specphoto > a[href]");
+    if(!a) return;
+    var wrap = null;
+    for(var k=0;k<PV_WRAPS.length;k++){ var w = document.getElementById(PV_WRAPS[k]); if(w && w.contains(a)){ wrap = w; break; } }
+    if(!wrap) return;
+    if(e.ctrlKey || e.metaKey || e.shiftKey) return; // 別タブで開きたいときはそのまま
+    e.preventDefault();
+    var cells = Array.prototype.slice.call(wrap.querySelectorAll(".specphoto"));
+    var items = [], start = 0;
+    cells.forEach(function(c){
+      var link = c.querySelector(":scope > a[href]");
+      if(!link) return;
+      if(link===a) start = items.length;
+      var by = c.querySelector(".spby"), nt = c.querySelector(".spnote"), pl = c.getAttribute("data-pvplace")||"";
+      items.push({ url: link.getAttribute("href"), label: [pl, by ? by.textContent : ""].filter(Boolean).join("・"), note: nt ? (nt.getAttribute("title")||"") : "" });
+    });
+    pvOpen(items, start);
+  }, true);
   // ヒアリングタブで文字を入力している間は、同じタブのほかの欄を描き直さない（iPhoneで漢字の変換候補が消えるため）。
   // 入力欄から離れたら、まとめて描き直す。
   var hearDeferred = {};
