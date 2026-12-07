@@ -649,6 +649,22 @@ export default async (req: Request, context: Context) => {
       await store.setJSON(`imageBoard/${id}`, doc);
       return json({ ok: true, image: imageOf(doc) });
     }
+    // 写真を何枚か続けて入れたあと、画面から1回だけ呼ばれる（スタッフへのお知らせメールを1通にまとめるため）
+    if (body.action === "imageAddDone") {
+      const count = Math.max(1, Math.min(200, parseInt(String(body.count || "1"), 10) || 1));
+      const place = IMAGE_PLACES.includes(String(body.place || "")) ? String(body.place) : "";
+      const note = String(body.note || "").trim().slice(0, 200);
+      const who = project.customer || "お客様";
+      try {
+        await sendNotifyMail(
+          `${who}様が「お家のイメージ」に写真を${count}枚入れました`,
+          `${who}様（${project.name || ""}）が、おうちノートの「お家のイメージ」に写真を${count}枚入れました。\n` +
+          (place ? `場所：${place}\n` : "") + (note ? `ひとこと：${note}\n` : "") +
+          `\n住まいるアプリの案件の「ヒアリング」タブ（または「写真・アルバム」タブ）の「お家のイメージ」で見られます。`
+        );
+      } catch (e) { console.log("imageAddDone mail failed", e); }
+      return json({ ok: true });
+    }
     if (body.action === "imageDelete") {
       const id = String(body.id || "");
       const doc: any = id ? await store.get(`imageBoard/${id}`, { type: "json" }) : null;

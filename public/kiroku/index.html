@@ -388,6 +388,7 @@
       }catch(e){ fail++; }
       if(full) break;
     }
+    if(ok){ try{ fetch("/api/early-data", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ p:P, t:T, action:"imageAddDone", count:ok, place:img.place, note:note }) }); }catch(e){} }
     img.busy = false; redrawImages();
     toast(full ? "追加できる枚数の上限に達しました" : fail ? (ok+"枚追加しました（"+fail+"枚は追加できませんでした）") : ok+"枚追加しました");
   }
