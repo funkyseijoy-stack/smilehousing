@@ -11561,6 +11561,7 @@
     var tail = b("edit", "✏️ 内容を編集")+(f.delOk===false ? "" : b("del", "🗑 削除", false, "danger"));
     var pf = uniPrintFiles(kind, id);
     var printHtml = pf.length ? b("print", "🖨 図面・写真を印刷"+(pf.length>1 ? "（"+pf.length+"件）" : "")) : "";
+    if(kind==="n") printHtml = b("printtext", "🖨 記録の文章を印刷")+printHtml;
     return [["✏️ 書き込む", drawHtml||""], ["🖨 印刷", printHtml], ["よく使う", main], ["そのほか", other], ["", tail]];
   }
   function uniOpsInnerHtml(sections){
@@ -11739,6 +11740,7 @@
   }
   function runUniOp0(act, kind, id){
     if(act==="print"){ openNoteMenuId = null; render(); return printCardFiles(kind, id); }
+    if(act==="printtext"){ openNoteMenuId = null; render(); return printNoteText(id); }
     if(act==="ord") return toggleCardOrdered(kind, id);
     if(act==="cmt"){ openNoteMenuId = null; return editCardComment(kind, id); }
     // 打合せ記録（記録のカード・変更履歴の記録の写し）は、記録の操作をそのまま使う
@@ -12313,6 +12315,50 @@
     if(!left){ go(); return; }
     var done = function(){ if(--left<=0) setTimeout(go, 200); };
     for(var k=0;k<imgs.length;k++){ if(imgs[k].complete) done(); else { imgs[k].onload = done; imgs[k].onerror = done; } }
+  }
+  // 打合せ記録の文章（打合せ内容・✅仮決定・💭ご検討）を印刷する。🔒社内で確認・お客様へのメッセージ・添付は入れない
+  function printNoteText(id){
+    var n = (state.meetingNotes||[]).find(function(x){ return x.id===id; });
+    if(!n){ toast("記録が見つかりません"); return; }
+    var talk = [], dec = [], open = [];
+    var split = function(v){ return String(v||"").split("\n").map(function(x){ return x.trim(); }).filter(Boolean); };
+    if(Array.isArray(n.noteLines) && n.noteLines.length){
+      n.noteLines.forEach(function(l){ var t = String(l.t||"").trim(); if(!t) return;
+        if(l.m==="d") dec.push(t); else if(l.m==="o") open.push(t); else if(l.m==="c") return; else talk.push(t); });
+    } else {
+      talk = split(n.talk);
+      dec = split(n.decided || n.content);
+      open = split(n.open);
+    }
+    if(!talk.length && !dec.length && !open.length){ toast("印刷する文章がありません"); return; }
+    var w = window.open("", "_blank");
+    if(!w){ toast("印刷の画面を開けませんでした（ポップアップを許可してください）"); return; }
+    var proj = (state.projects||[]).find(function(p){ return p.id===n.projectId; }) || {};
+    var E = escapeHtml;
+    var dt = String(n.date || String(n.createdAt||"").slice(0,10)).replace(/-/g,".");
+    var pt = n.specPart ? partText(n.specPart, n.projectId) : "";
+    var sec = function(h, cls, arr){ return arr.length ? '<h2 class="'+cls+'">'+h+'</h2><ul>'+arr.map(function(t){ return '<li>'+E(t)+'</li>'; }).join("")+'</ul>' : ""; };
+    var title = (proj.name ? proj.name+" " : "")+dt+" 打合せ記録";
+    var html = '<!doctype html><html><head><meta charset="utf-8"><title>'+E(title)+'</title><style>'+
+      '@page{size:A4 portrait;margin:15mm;}html,body{margin:0;background:#fff;color:#222;}'+
+      'body{font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;font-size:12pt;line-height:1.7;padding:12px;}'+
+      'h1{font-size:16pt;margin:0 0 4px;}.meta{color:#555;font-size:10.5pt;border-bottom:2px solid #333;padding-bottom:8px;margin-bottom:14px;}'+
+      'h2{font-size:12.5pt;margin:16px 0 6px;padding:3px 8px;border-left:5px solid #888;background:#f3f3f3;}'+
+      'h2.d{border-color:#2e7d32;background:#eef7ee;}h2.o{border-color:#c99a00;background:#fff8e0;}'+
+      'ul{margin:0;padding-left:1.3em;}li{margin:2px 0;break-inside:avoid;}'+
+      '.foot{margin-top:24px;color:#888;font-size:9.5pt;text-align:right;}'+
+      '.bar{position:fixed;top:8px;right:8px;}.bar button{font-size:16px;padding:8px 14px;margin-left:6px;}'+
+      '@media print{.bar{display:none;}body{padding:0;}}'+
+      '</style></head><body><div class="bar"><button onclick="window.print()">🖨 印刷</button><button onclick="window.close()">閉じる</button></div>'+
+      '<h1>打合せ記録'+(n.title ? '　'+E(n.title) : '')+'</h1>'+
+      '<div class="meta">'+E(dt)+(proj.name ? '　'+E(proj.name) : '')+(proj.customer ? '（'+E(proj.customer)+' 様）' : '')+(pt ? '　部位：'+E(pt) : '')+'</div>'+
+      sec("打合せ内容", "", talk)+
+      sec("✅ 打合せで仮決定したこと", "d", dec)+
+      sec("💭 ご検討いただきたいこと", "o", open)+
+      '<div class="foot">住まいるハウジング</div>'+
+      '</body></html>';
+    w.document.open(); w.document.write(html); w.document.close();
+    setTimeout(function(){ try{ w.focus(); w.print(); }catch(e){} }, 300);
   }
   var specDrawReg = {};
   function specDrawable(f){ var ct = String((f&&f.contentType)||""); return !!(f && f.url) && (ct.indexOf("pdf")>=0 || ct.indexOf("image/")===0 || /\.pdf$/i.test(f.name||f.fileName||"")); }
