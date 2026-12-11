@@ -1,6 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { getStore } from "@netlify/blobs";
-import { getAccessToken } from "../lib/google.mts";
+import { getAccessToken, alertGoogleBroken } from "../lib/google.mts";
 import { listCollection } from "../lib/booking.mts";
 import { sendTaskReviewMail } from "../lib/task-mail.mts";
 
@@ -111,7 +111,7 @@ function pwSnippet(body: string): string {
 
 export default async () => {
   const tok = await getAccessToken();
-  if (!tok.ok) { console.error("gmail-label-tasks: token", tok); return; }
+  if (!tok.ok) { console.error("gmail-label-tasks: token", tok); await alertGoogleBroken((tok as any).error).catch(() => false); return; }
   const auth = { Authorization: "Bearer " + (tok as any).accessToken };
   const g = async (path: string) => {
     const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/" + path, { headers: auth });
