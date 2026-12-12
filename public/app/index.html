@@ -10291,6 +10291,9 @@
     var can = canNotifyProj(proj);
     if((wrap.dataset.pid || "") !== ((proj && proj.id) || "")){ cb.checked = false; wrap.dataset.pid = (proj && proj.id) || ""; }
     // LINEで届く人がいないお客様（アプリの通知だけのお客様）は、チェックを出さない（通知は毎回自動で届く）
+    // LINEのIDを登録していないお客様（櫨木様から先）はアプリの通知だけ：チェックも説明も出さない
+    if(proj && isAppOnlyProj(proj)){ cb.checked = false; cb.disabled = true; wrap.style.display = "none"; return; }
+    wrap.style.display = "";
     var lineN = (hasBeacon && proj) ? lineTargetsOf(proj).length : 0;
     var pushN = proj ? activePushOf(proj).length : 0;
     if(!lineN){
@@ -10306,6 +10309,8 @@
     lab.textContent = "LINEでも「おうちノートが更新されました」を知らせる（LINE："+lineTargetsOf(proj).map(function(r){ return r.name || r.uid; }).join("、")+"。メッセージの内容は送りません）"
       + (pushN ? "　※🔔 通知を登録したスマホ（"+activePushOf(proj).map(function(x){ return x.name || "名前なし"; }).join("、")+"）には、チェックしなくても自動で届きます" : "");
   }
+  // LINEのIDを登録していないお客様＝アプリの通知だけのお客様（櫨木様から先）
+  function isAppOnlyProj(p){ return !!p && !prolineRecipients(p).length; }
   async function refreshMessageNotify(){
     refreshMessageLine();
     var wrap = document.getElementById("messageNotifyWrap"), lab = document.getElementById("messageNotifyLabel"), cb = document.getElementById("messageNotify");
@@ -10317,6 +10322,7 @@
     }catch(e){ email = ""; }
     if(state.currentProjectId !== pid) return;
     wrap.dataset.email = email;
+    if(isAppOnlyProj(projectById(pid))) email = ""; // アプリだけのお客様にはメールを出さない
     wrap.style.display = email ? "" : "none"; // メールを登録していないお客様には、この行ごと出さない
     cb.disabled = !email;
     if(!email) cb.checked = false;

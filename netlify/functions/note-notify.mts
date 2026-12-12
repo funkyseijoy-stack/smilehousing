@@ -35,6 +35,9 @@ export default async (req: Request, context: Context) => {
   const store = getStore("staffData");
   const project: any = await store.get(`projects/${projectId}`, { type: "json" });
   if (!project || project.deletedAt || !project.noteToken) return json({ error: "not_found" }, 404);
+  // LINEのIDを登録していないお客様（櫨木様から先）は、アプリの通知だけ。メールは送らない
+  const hasLine = (Array.isArray(project.prolineUids) && project.prolineUids.some((r: any) => r && r.uid)) || !!project.prolineUid;
+  if (!hasLine) return json({ ok: true, sent: false, reason: "app_only" });
   const extras: any = await getExtras(store, projectId);
   if (!extras) return json({ error: "unavailable" }, 502);
   const email = extras.notifyEmail && extras.notifyEmail.email;
