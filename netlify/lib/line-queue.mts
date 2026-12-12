@@ -116,7 +116,9 @@ export function pushPayload(items: NotifyItem[], page: string) {
 
 // いま送る：LINE（プッシュ通知で届く人を除く）とプッシュ通知の両方
 // only＝送る人の行のプロラインID（「ご主人だけ」「奥様だけ」）。無い／空なら全員（行に無い端末にも通知を送る）
-export async function deliverNow(projectId: string, beacon: string | null, items: NotifyItem[] = [], only?: string[] | null) {
+// pushOnly＝スマホの通知だけ送り、LINEは送らない（スタッフのメッセージを、通知を登録したお客様へいつも届けるため）
+export async function deliverNow(projectId: string, beacon: string | null, items: NotifyItem[] = [], only?: string[] | null, pushOnly?: boolean) {
+  if (pushOnly) beacon = null;
   const store = getStore("staffData");
   let project: any = await store.get(`projects/${projectId}`, { type: "json", consistency: "strong" } as any);
   if (!project || project.deletedAt) return { sent: 0, failed: [] as string[], pushSent: 0, pushTotal: 0 };
@@ -167,14 +169,15 @@ export async function sendBeacon(beacon: string, uids: string[]) {
 }
 
 // 頼まれたときに呼ぶ。すぐ送るか、まとめて送る予定に入れるかを決める。
-export async function requestLineNotify(opts: { projectId: string; kind: string; by: string; beacon: string | null; uids?: string[]; item?: NotifyItem; only?: string[] | null }) {
+export async function requestLineNotify(opts: { projectId: string; kind: string; by: string; beacon: string | null; uids?: string[]; item?: NotifyItem; only?: string[] | null; pushOnly?: boolean }) {
   const q = getStore("lineQueue");
   const now = Date.now();
   const cur: any = (await q.get(opts.projectId, { type: "json", consistency: "strong" } as any)) || { projectId: opts.projectId };
   const only = opts.only && opts.only.length ? opts.only.map(String) : null;
   const merge = (p: any, fresh = false) => {
     // 送る相手：新しく予定に入れるときはこの回の相手。すでに予定があれば合わせる（どちらかが全員なら全員）
-    if (fresh) { if (only) p.only = only; else delete p.only; }
+    if (fresh) { if (only) p.only = only; else delete p.only; if (opts.pushOnly) p.pushOnly = true; else delete p.pushOnly; }
+    else if (!opts.pushOnly) delete p.pushOnly; // LINEも送る頼みが入ったら、まとめた回はLINEも送る
     else if (!p.only || !only) delete p.only;
     else p.only = Array.from(new Set([...p.only, ...only]));
     p.kinds = Array.from(new Set([...(p.kinds || []), opts.kind || "manual"]));
@@ -186,7 +189,8 @@ export async function requestLineNotify(opts: { projectId: string; kind: string;
   const proj: any = await getStore("staffData").get(`projects/${opts.projectId}`, { type: "json", consistency: "strong" } as any);
   if (isDemoProject(proj)) {
     const pendOnly = cur.pending ? (cur.pending.only && only ? Array.from(new Set([...cur.pending.only, ...only])) : null) : only;
-    const r = await deliverNow(opts.projectId, opts.beacon, [...((cur.pending && cur.pending.items) || []), ...(opts.item ? [opts.item] : [])], pendOnly);
+    const pendPushOnly = !!opts.pushOnly && !(cur.pending && !cur.pending.pushOnly);
+    const r = await deliverNow(opts.projectId, opts.beacon, [...((cur.pending && cur.pending.items) || []), ...(opts.item ? [opts.item] : [])], pendOnly, pendPushOnly);
     delete cur.pending;
     cur.lastSentAt = new Date(now).toISOString();
     cur.lastSentBy = opts.by || "";
@@ -207,7 +211,7 @@ export async function requestLineNotify(opts: { projectId: string; kind: string;
     await q.setJSON(opts.projectId, cur);
     return { queued: true, sendAt: cur.pending.sendAt };
   }
-  const r = await deliverNow(opts.projectId, opts.beacon, opts.item ? [opts.item] : [], only);
+  const r = await deliverNow(opts.projectId, opts.beacon, opts.item ? [opts.item] : [], only, !!opts.pushOnly);
   if (r.sent || r.pushSent) {
     cur.lastSentAt = new Date(now).toISOString();
     cur.lastSentBy = opts.by || "";
@@ -232,7 +236,7 @@ export async function flushLineQueue() {
     if (Date.parse(cur.pending.sendAt) > now) continue;
     // 昼に予約した分でも、送る時刻が夜（20時以降）にずれ込んだら、翌朝10時へ回す
     if (isNight(now)) { cur.pending.sendAt = new Date(nextMorning(now)).toISOString(); await q.setJSON(b.key, cur); continue; }
-    const r = await deliverNow(b.key, beacon, cur.pending.items || [], cur.pending.only || null);
+    const r = await deliverNow(b.key, beacon, cur.pending.items || [], cur.pending.only || null, !!cur.pending.pushOnly);
     cur.lastSentAt = new Date(now).toISOString();
     cur.lastSentBy = (cur.pending.by || []).join("、");
     cur.lastResult = { sent: r.sent, failed: r.failed, pushSent: r.pushSent, pushTotal: r.pushTotal, kinds: cur.pending.kinds || [] };

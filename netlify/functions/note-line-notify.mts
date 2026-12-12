@@ -57,6 +57,9 @@ export default async (req: Request, context: Context) => {
   const beaconRaw = String((settings && settings.prolineBeaconUrl) || "").trim();
   const beaconOk = !!beaconRaw && beaconRaw.startsWith(BEACON_PREFIX) && beaconRaw.includes("[[uid]]");
   const beacon = beaconOk ? beaconRaw : null;
+  // pushOnly＝スマホの通知だけ（LINEは送らない）。通知が届く端末が無ければ何もしない
+  const pushOnly = body.pushOnly === true;
+  if (pushOnly && !act.size) return json({ ok: false, error: "no_push" }, 400);
   if (!act.size) {
     if (!uids.length) return json({ ok: false, error: "no_uid" }, 400);
     if (!beaconRaw) return json({ ok: false, error: "no_beacon" }, 400);
@@ -69,7 +72,7 @@ export default async (req: Request, context: Context) => {
     only = body.only.map((u: any) => String(u || "").trim()).filter((u: string) => allUids.includes(u));
     if (!only.length) return json({ ok: false, error: "no_uid" }, 400);
   }
-  const r: any = await requestLineNotify({ projectId, kind: String(body.kind || "manual"), by: String(body.by || ""), beacon, item: makeItem(body), only });
+  const r: any = await requestLineNotify({ projectId, kind: String(body.kind || "manual"), by: String(body.by || ""), beacon, item: makeItem(body), only, pushOnly });
   if (r.queued) return json({ ok: true, queued: true, sendAt: r.sendAt, sendAtLabel: jstLabel(Date.parse(r.sendAt)), push: act.size, line: uids.length });
   if (!r.sent && !r.pushSent) return json({ ok: false, error: act.size ? "push_failed" : "proline_failed", failed: r.failed }, 502);
   return json({ ok: true, sent: r.sent, failed: r.failed, pushSent: r.pushSent, pushTotal: r.pushTotal, lineTo: r.lineTo || [], pushTo: r.pushTo || [] });

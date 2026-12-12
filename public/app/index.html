@@ -10167,7 +10167,7 @@
     var rows = liveMessages().filter(function(m){ return m.projectId===state.currentProjectId; }).slice().sort(function(a,b){ return (a.createdAt||"").localeCompare(b.createdAt||""); });
     // 表示は新しいものを上に（タブの印の数え方は古い順の rows のまま）
     var html = rows.slice().reverse().map(function(m){
-      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱LINEは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります' : ''))+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
+      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱LINEは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
     }).join("");
     // 案件の「メッセージ」タブと「ヒアリング」タブの両方に同じやりとりを出す
     [["messageList","messageEmpty"],["hearMsgList","hearMsgEmpty"]].forEach(function(ids){
@@ -10312,6 +10312,23 @@
     lab.textContent = email ? "お客様にメールで知らせる（"+email+"。メッセージの内容は書かず、ノートのリンクだけ送ります）" : "お客様は、お知らせメールをまだ登録していません（おうちノートのメッセージ画面で、お客様が登録します）";
   }
   // from:"hear" はヒアリングタブの送信欄（メールのお知らせは「メッセージ」タブだけ）
+  // スマホの通知を登録しているお客様へ、メッセージを通知だけで知らせる（LINEは送らない。夜・30分のまとめはLINEと同じ）
+  async function pushOnlyNotify(m){
+    try{
+      var p = projectById(m.projectId);
+      if(!p || !activePushOf(p).length) return false;
+      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: m.content, by: state.currentUser||"", pushOnly:true }) });
+      var j = await res.json().catch(function(){ return {}; });
+      if(res.ok && j.ok){
+        if(j.queued){ m.lineQueuedAt = j.sendAt; toast("🔔 スマホの通知は "+(j.sendAtLabel||"あとで")+" にまとめて送ります", 6000); }
+        else { m.pushNotifiedAt = nowIso(); toast("🔔 スマホの通知でお知らせしました", 5000); }
+        saveDoc("messages", m.id, m);
+        renderMessages();
+        return true;
+      }
+    }catch(e){}
+    return false;
+  }
   async function sendMessage(from){
     var hear = from === "hear";
     var input = document.getElementById(hear ? "hearMsgInput" : "messageInput");
@@ -10340,6 +10357,9 @@
           logActivity("メッセージを送り、LINEでお知らせしました（"+((projectById(m.projectId)||{}).customer||"")+"）");
         } else toast("メッセージは保存しましたが、LINEのお知らせは送れませんでした");
       }catch(e){ toast("メッセージは保存しましたが、LINEのお知らせは送れませんでした"); }
+    } else {
+      // 「知らせる」にチェックが無くても、通知を登録したお客様のスマホには毎回お知らせする（LINEは送らない）
+      pushOnlyNotify(m);
     }
     if(okMsg!==false && notifyOn){
       try{
@@ -17452,6 +17472,8 @@
           if(lres.ok && lj.ok){ if(lj.queued){ m.lineQueuedAt = lj.sendAt; rec.lineQueued = lj.sendAtLabel||""; } else m.lineNotifiedAt = nowIso(); rec.line = true; saveDoc("messages", m.id, m); }
           else toast("返信は送りましたが、LINEのお知らせは送れませんでした");
         }catch(err){ toast("返信は送りましたが、LINEのお知らせは送れませんでした"); }
+      } else if(ok!==false){
+        pushOnlyNotify(m);
       }
       t.custReplies = (t.custReplies||[]).concat([rec]);
       var movedToDoing = false, selfAssigned = false;
