@@ -156,6 +156,7 @@ export default async (req: Request, context: Context) => {
       const actives = (await listSubs(projectId)).filter(isActive);
       const total = actives.length;
       let linked: string | null = null;
+      const hasLineRows = Array.isArray(project.prolineUids) && project.prolineUids.some((r: any) => r && r.uid);
       try { linked = await autoLinkRow(projectId, String(doc.id), doc.name || "", new Set(actives.map((x: any) => String(x.id)))); } catch (e) { console.log("auto link failed", e); }
       try { await sendWelcome(projectId, doc, pageName); } catch (e) { console.log("welcome failed", e); }
       const jst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 16);
@@ -164,7 +165,9 @@ export default async (req: Request, context: Context) => {
         `${/様$/.test(who) ? who : who + "様"}が、スマホの通知を受け取る登録をしました。\n\n` +
         `お名前：${doc.name || "（未入力）"}\n端末：${dev}\nページ：${pageName}\n日時：${jst}\n` +
         `この案件で通知が届く端末：${total}台\n\n` +
-        (linked
+        (!hasLineRows
+          ? `このお客様はLINEの登録が無いので、更新やスタッフのメッセージは、このスマホに通知で届きます。`
+          : linked
           ? `LINEの送る人「${linked}」を自動で「🔔 通知で届く」にしました（この方にはLINEは送らず、通知だけになります）。違っていたら、住まいるアプリの案件の「おうちノート連携」タブ「📣 お客様へのお知らせ」で直してください。`
           : `住まいるアプリの案件の「おうちノート連携」タブ「📣 お客様へのお知らせ」で、この方を「🔔 通知で届く」にすると、LINEは送らず通知だけになります（どの方か自動では分からなかったため、そのままにしています）。`) +
         `\nお客様には、登録のお礼のメッセージを自動で送りました。`

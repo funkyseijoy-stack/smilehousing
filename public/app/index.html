@@ -10290,11 +10290,21 @@
     var hasBeacon = !!(state.settings && state.settings.prolineBeaconUrl);
     var can = canNotifyProj(proj);
     if((wrap.dataset.pid || "") !== ((proj && proj.id) || "")){ cb.checked = false; wrap.dataset.pid = (proj && proj.id) || ""; }
+    // LINEで届く人がいないお客様（アプリの通知だけのお客様）は、チェックを出さない（通知は毎回自動で届く）
+    var lineN = (hasBeacon && proj) ? lineTargetsOf(proj).length : 0;
+    var pushN = proj ? activePushOf(proj).length : 0;
+    if(!lineN){
+      cb.checked = false; cb.disabled = true; cb.style.display = "none";
+      lab.textContent = pushN
+        ? "🔔 スマホの通知で自動でお知らせします（"+activePushOf(proj).map(function(x){ return x.name || "名前なし"; }).join("、")+"のスマホ）"
+        : "🔔 まだ通知の登録がありません。お客様がおうちノートの🔔から登録すると、メッセージのたびにスマホへお知らせが届きます";
+      return;
+    }
+    cb.style.display = "";
     cb.disabled = !can;
     if(!can) cb.checked = false;
-    lab.textContent = can ? "お客様に「おうちノートが更新されました」を知らせる（"+notifyWhoText(proj)+"。メッセージの内容は送りません）"
-      : !hasBeacon ? "LINEのお知らせ：「業者・設定」でプロラインの発動用URLを保存すると使えます"
-      : "LINEのお知らせ：「おうちノート連携」タブの「LINEでお知らせ」で、お客様のプロラインIDを登録すると、ここから送れるようになります";
+    lab.textContent = "LINEでも「おうちノートが更新されました」を知らせる（LINE："+lineTargetsOf(proj).map(function(r){ return r.name || r.uid; }).join("、")+"。メッセージの内容は送りません）"
+      + (pushN ? "　※🔔 通知を登録したスマホ（"+activePushOf(proj).map(function(x){ return x.name || "名前なし"; }).join("、")+"）には、チェックしなくても自動で届きます" : "");
   }
   async function refreshMessageNotify(){
     refreshMessageLine();
