@@ -658,6 +658,7 @@
   #drawModal .dtxtbtn button.ok{ background:#c8553d; color:#fff; border-color:#c8553d; }
   .msgs{ display:flex; flex-direction:column; gap:10px; }
   .msg{ max-width:82%; padding:10px 12px; border-radius:16px; font-size:.88rem; white-space:pre-wrap; line-height:1.55; }
+  .msg .mfiles{ white-space:normal; margin-top:8px; min-width:min(60vw, 260px); }
   .msg .mm{ font-size:.66rem; opacity:.65; margin-bottom:3px; }
   .msg.staff{ background:var(--card); border:1.5px solid var(--line); align-self:flex-start; border-bottom-left-radius:4px; }
   .msg.me{ background:var(--brown); color:#fff; align-self:flex-end; border-bottom-right-radius:4px; }
@@ -1805,7 +1806,7 @@ function homeHtml(){ return homeParts().main; }
     var mlist = (data.messages||[]).filter(function(m){ return !m.chgKey; }); // 変更のご依頼とその返信はカードの下に出す
     out += mlist.length ? '<div class="msgs">'+mlist.map(function(m){
       var me = m.fromCustomer;
-      return '<div class="msg '+(me?"me":"staff")+'"><div class="mm">'+(me?"あなた":esc(m.sender||"住まいるハウジング"))+' ・ '+fmtD(m.createdAt)+(me?'':nwTag(m.createdAt))+'</div>'+esc(m.content)+'</div>';
+      return '<div class="msg '+(me?"me":"staff")+'"><div class="mm">'+(me?"あなた":esc(m.sender||"住まいるハウジング"))+' ・ '+fmtD(m.createdAt)+(me?'':nwTag(m.createdAt))+'</div>'+esc(m.content)+((m.files&&m.files.length)?'<div class="thumbs mfiles">'+m.files.map(function(f){ return thumbHtml(f); }).join("")+'</div>':'')+'</div>';
     }).join("")+'</div>' : '<div class="empty">まだメッセージはありません。</div>';
     out += '<div id="msgEnd"></div><div class="composer"><textarea id="msgInput" rows="2" placeholder="メッセージを入力"></textarea><button id="msgSend">送信</button></div>';
     return out;

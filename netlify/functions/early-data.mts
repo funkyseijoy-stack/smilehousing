@@ -207,7 +207,8 @@ export default async (req: Request, context: Context) => {
     .filter((m: any) => m && m.projectId === projectId && !m.deletedAt)
     // おうちノートのカードへの「変更のご依頼」とその返信は、おうちノートのカードの下に出すので、ここには出さない
     .filter((m: any, _i: number, all: any[]) => !m.chgKey && !(m.replyTo && all.some((x: any) => x && x.id === m.replyTo && x.chgKey)))
-    .map((m: any) => ({ content: String(m.content || ""), sender: publicSender(m), fromCustomer: !!m.fromCustomer, createdAt: String(m.createdAt || "") }))
+    .map((m: any) => ({ content: String(m.content || ""), sender: publicSender(m), fromCustomer: !!m.fromCustomer, createdAt: String(m.createdAt || ""),
+      files: Array.isArray(m.files) ? m.files.filter((f: any) => f && f.url).map((f: any) => ({ url: String(f.url), contentType: String(f.contentType || ""), name: String(f.name || "") })) : [] }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   // 会社紹介（住まいるアプリの「業者・設定」で保存した文章。未保存なら出さない）

@@ -1297,6 +1297,10 @@
   .notegroup[open] > summary::after{ content:"▾"; }
   .notegroup .ngcount{ font-weight:400; color:var(--muted); font-size:.85rem; }
   .notegroup .ngbody{ padding:0 10px 10px; }
+  .msgpend{ display:flex; flex-wrap:wrap; gap:6px; margin-block-start:8px; }
+  .msgpend .mpf{ display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line, #ddd); border-radius:999px; padding:4px 6px 4px 10px; font-size:.85rem; background:#fff; max-width:100%; }
+  .msgpend .mpf span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:16em; }
+  .msgpend .mpf button{ border:none; background:#eee; border-radius:999px; width:26px; height:26px; cursor:pointer; font-size:.85rem; }
 </style>
 
 <div id="staffLoginOverlay" style="position:fixed;inset:0;background:var(--bg);z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;">
@@ -1577,8 +1581,11 @@
           <p class="muted help" style="margin:0 0 10px; font-size:.85rem;">おうちノートの「メッセージ」と同じやりとりです（案件の「メッセージ」タブにも同じものが出ます）。お客様はおうちノートか、お打合せの記録ページから送れます。下のチェックを入れて送信すると、プロラインIDを登録したお客様のLINEに「おうちノートが更新されました」のお知らせも送れます。</p>
           <div class="row">
             <input type="text" id="hearMsgInput" placeholder="メッセージを入力" style="flex:1;">
+            <button class="btn small secondary" type="button" data-msgfilebtn="hear" title="写真・PDFを付ける">📎 写真・PDF</button>
             <button class="btn small" id="btnHearMsgSend">送信</button>
           </div>
+          <input type="file" id="hearMsgFile" data-msgfile="hear" accept="image/*,application/pdf,.pdf" multiple hidden>
+          <div class="msgpend" id="hearMsgPend" hidden></div>
           <label class="field" id="hearMsgLineWrap" style="flex-direction:row; align-items:center; gap:8px; margin-block-start:6px;"><input type="checkbox" id="hearMsgLine"><span id="hearMsgLineLabel" style="font-size:.85rem;"></span></label>
           <div class="muted" style="font-size:.85rem; margin-block:10px 4px;">新しいものが上です</div>
           <div class="notelist" id="hearMsgList" style="max-height:360px; overflow-y:auto;"></div>
@@ -1847,8 +1854,11 @@
           <p class="muted help" style="margin:0 0 10px; font-size:.85rem;">ここに入れたメッセージは、お客様のおうちノートの「メッセージ」にも表示されます。お客様のプロラインIDを「おうちノート連携」タブの「LINEでお知らせ」に登録していれば、下のチェックを入れて送信したときだけ、お客様のLINEに「おうちノートが更新されました」のお知らせも送ります（送ったらチェックは外れます）。お知らせメールを登録しているお客様には、メールでも知らせられます。</p>
           <div class="row">
             <input type="text" id="messageInput" placeholder="メッセージを入力" style="flex:1;">
+            <button class="btn small secondary" type="button" data-msgfilebtn="msg" title="写真・PDFを付ける">📎 写真・PDF</button>
             <button class="btn small" id="btnSendMessage">送信</button>
           </div>
+          <input type="file" id="messageFile" data-msgfile="msg" accept="image/*,application/pdf,.pdf" multiple hidden>
+          <div class="msgpend" id="messagePend" hidden></div>
           <label class="field" id="messageNotifyWrap" style="flex-direction:row; align-items:center; gap:8px; margin-block-start:6px;"><input type="checkbox" id="messageNotify" checked><span id="messageNotifyLabel" style="font-size:.85rem;"></span></label>
           <label class="field" id="messageLineWrap" style="flex-direction:row; align-items:center; gap:8px; margin-block-start:6px;"><input type="checkbox" id="messageLine"><span id="messageLineLabel" style="font-size:.85rem;"></span></label>
           <div class="muted" style="font-size:.85rem; margin-block:10px 4px;">新しいものが上です</div>
@@ -10334,7 +10344,7 @@
     try{
       var p = projectById(m.projectId);
       if(!p || !activePushOf(p).length) return false;
-      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: m.content, by: state.currentUser||"", pushOnly:true }) });
+      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"", pushOnly:true }) });
       var j = await res.json().catch(function(){ return {}; });
       if(res.ok && j.ok){
         if(j.queued){ m.lineQueuedAt = j.sendAt; toast("🔔 スマホの通知は "+(j.sendAtLabel||"あとで")+" にまとめて送ります", 6000); }
@@ -10346,15 +10356,78 @@
     }catch(e){}
     return false;
   }
+  // メッセージに付ける写真・PDF（送信を押すまで手元に置くだけ）
+  var msgPending = { msg: [], hear: [] };
+  var msgSendingNow = false;
+  function renderMsgPending(key){
+    var el = document.getElementById(key==="hear" ? "hearMsgPend" : "messagePend");
+    if(!el) return;
+    var list = msgPending[key];
+    el.hidden = !list.length;
+    el.innerHTML = list.map(function(f, i){
+      var pdf = (f.type==="application/pdf") || /\.pdf$/i.test(f.name||"");
+      return '<span class="mpf">'+(pdf?'📄':'🖼')+' <span>'+escapeHtml(f.name||"ファイル")+'</span><button type="button" data-msgfiledel="'+key+'|'+i+'" aria-label="外す">✕</button></span>';
+    }).join("") + (list.length ? '<span class="muted" style="font-size:.85rem; align-self:center;">「送信」で一緒に送ります</span>' : '');
+  }
+  function msgNotifyText(m){
+    var t = String(m.content||"").trim();
+    var n = (m.files||[]).length;
+    if(!n) return t;
+    var lab = "📎 写真・資料が"+n+"件届きました";
+    return t ? (t+"（"+lab+"）") : lab;
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest && e.target.closest("[data-msgfilebtn]");
+    if(b){ var inp = document.getElementById(b.dataset.msgfilebtn==="hear" ? "hearMsgFile" : "messageFile"); if(inp) inp.click(); return; }
+    var d = e.target.closest && e.target.closest("[data-msgfiledel]");
+    if(d){ var pr = d.dataset.msgfiledel.split("|"); msgPending[pr[0]].splice(+pr[1], 1); renderMsgPending(pr[0]); }
+  });
+  document.addEventListener("change", function(e){
+    var inp = e.target;
+    if(!inp || !inp.dataset || !inp.dataset.msgfile) return;
+    var key = inp.dataset.msgfile;
+    var over = false;
+    Array.prototype.forEach.call(inp.files||[], function(f){
+      if(msgPending[key].length >= 10){ over = true; return; }
+      msgPending[key].push(f);
+    });
+    if(over) toast("一度に送れるのは10件までです");
+    inp.value = "";
+    renderMsgPending(key);
+  });
   async function sendMessage(from){
     var hear = from === "hear";
     var input = document.getElementById(hear ? "hearMsgInput" : "messageInput");
     var content = input.value.trim();
-    if(!content){ return; }
+    var pendKey = hear ? "hear" : "msg";
+    var pend = msgPending[pendKey].slice();
+    if(!content && !pend.length){ return; }
     if(!state.currentProjectId){ toast("案件を選択してください"); return; }
-    var m = { id:uid("msg"), projectId: state.currentProjectId, content:content, sender: state.currentUser||"", createdAt: nowIso() };
+    if(msgSendingNow) return;
+    var pid0 = state.currentProjectId;
+    var files = [];
+    if(pend.length){
+      msgSendingNow = true;
+      toast("📎 写真・PDFを送っています…（"+pend.length+"件）", 8000);
+      try{
+        for(var fi=0; fi<pend.length; fi++){
+          var f = pend[fi];
+          var isPdfF = (f.type==="application/pdf") || /\.pdf$/i.test(f.name||"");
+          var up = await assets.upload(f, isPdfF ? {} : {noClean:true});
+          files.push({ id: up.id, url: up.url, contentType: up.contentType || f.type || "", name: f.name || ("ファイル"+(fi+1)) });
+        }
+      }catch(e){
+        msgSendingNow = false;
+        toast("⚠ "+((e && e.userMessage) || "写真・PDFを送れませんでした")+"（メッセージはまだ送っていません）", 9000);
+        return;
+      }
+      msgSendingNow = false;
+    }
+    var m = { id:uid("msg"), projectId: pid0, content:content, sender: state.currentUser||"", createdAt: nowIso() };
+    if(files.length) m.files = files;
     state.messages.push(m);
     input.value = "";
+    msgPending[pendKey] = []; renderMsgPending(pendKey);
     var notifyOn = !hear && !!(document.getElementById("messageNotify") && document.getElementById("messageNotify").checked && !document.getElementById("messageNotify").disabled);
     var lineCb = document.getElementById(hear ? "hearMsgLine" : "messageLine");
     var lineOn = !!(lineCb && lineCb.checked && !lineCb.disabled && (document.getElementById(hear ? "hearMsgLineWrap" : "messageLineWrap").dataset.pid||"") === m.projectId);
@@ -10363,7 +10436,7 @@
     if(okMsg===false){ toast("⚠ メッセージを保存できませんでした"); return; }
     if(lineOn){
       try{
-        var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: m.content, by: state.currentUser||"" }) });
+        var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }) });
         var lj = await lres.json().catch(function(){ return {}; });
         if(lineCb) lineCb.checked = false;
         if(lres.ok && lj.ok){
@@ -17484,7 +17557,7 @@
       var rec = { by: state.currentUser||"", at: m.createdAt, text: text, msgId: m.id, line: false };
       if(lineOn){
         try{
-          var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: m.content, by: state.currentUser||"" }) });
+          var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }) });
           var lj = await lres.json().catch(function(){ return {}; });
           if(lres.ok && lj.ok){ if(lj.queued){ m.lineQueuedAt = lj.sendAt; rec.lineQueued = lj.sendAtLabel||""; } else m.lineNotifiedAt = nowIso(); rec.line = true; saveDoc("messages", m.id, m); }
           else toast("返信は送りましたが、LINEのお知らせは送れませんでした");

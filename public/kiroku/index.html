@@ -71,6 +71,7 @@
   .msg{ max-width:82%; padding:10px 12px; border-radius:16px; font-size:.92rem; white-space:pre-wrap; line-height:1.55; word-break:break-word; }
   .msg .mm{ font-size:.72rem; opacity:.7; margin-bottom:3px; }
   .msg.staff{ background:var(--card); border:1.5px solid var(--line); align-self:flex-start; border-bottom-left-radius:4px; }
+  .msg .mfiles{ white-space:normal; margin-top:8px; min-width:min(60vw, 280px); }
   .msg.me{ background:var(--brown); color:#fff; align-self:flex-end; border-bottom-right-radius:4px; }
   .composer{ display:flex; gap:8px; align-items:flex-end; }
   .composer textarea{ flex:1; font:inherit; font-size:16px; padding:10px 12px; border:1.5px solid var(--line2); border-radius:14px; background:#fff; resize:vertical; min-height:48px; box-sizing:border-box; }
@@ -412,7 +413,17 @@
     if(!ms.length) return '<div class="empty" style="margin-bottom:10px;">まだメッセージはありません。</div>';
     return '<div class="msgs">'+ms.map(function(m){
       var me = m.fromCustomer;
-      return '<div class="msg '+(me?"me":"staff")+'"><div class="mm">'+(me?"あなた":esc(m.sender||"住まいるハウジング"))+' ・ '+msgTime(m.createdAt)+(me?'':nwTag(m.createdAt))+'</div>'+esc(m.content)+'</div>';
+      return '<div class="msg '+(me?"me":"staff")+'"><div class="mm">'+(me?"あなた":esc(m.sender||"住まいるハウジング"))+' ・ '+msgTime(m.createdAt)+(me?'':nwTag(m.createdAt))+'</div>'+esc(m.content)+msgFilesHtml(m.files)+'</div>';
+    }).join("")+'</div>';
+  }
+  // メッセージに付いた写真・PDF（押すと開く）
+  function msgFilesHtml(fs){
+    if(!fs || !fs.length) return "";
+    return '<div class="files mfiles">'+fs.map(function(f, i){
+      var thumb = isImg(f) ? '<img loading="lazy" src="'+esc(f.url)+'" alt="">' :
+        (isPdf(f) ? '<canvas data-pdf="'+esc(f.url)+'"></canvas>' : '<span class="ph">📄</span>');
+      return '<a class="file" href="'+esc(f.url)+'" target="_blank" rel="noopener"><div class="th">'+thumb+'</div>'+
+        '<div class="nm"><span>'+esc(f.name||("資料"+(i+1)))+'</span><b>ひらく</b></div></a>';
     }).join("")+'</div>';
   }
   function msgTime(iso){
@@ -434,6 +445,7 @@
         data.messages.push(res.j.message);
         ta.value = "";
         document.getElementById("msgBox").innerHTML = msgListHtml();
+        drawPdfThumbs();
         toast("送信しました");
       })
       .catch(function(){ toast("送信できませんでした。もう一度お試しください"); })
