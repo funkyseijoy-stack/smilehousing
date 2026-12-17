@@ -2228,6 +2228,12 @@
       <div class="empty" id="vendorEmpty" hidden>業者が登録されていません。</div>
     </div>
 
+    <div class="card" id="pushAllCard">
+      <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h3 style="margin:0;">🔔 アプリの通知を受け取っているお客様（全案件）</h3><button type="button" class="btn secondary small" data-pushallreload>↻ 取り直す</button></div>
+      <p class="muted help" style="margin:6px 0 8px; font-size:.85rem;">お客様がおうちノート・お打合せの記録ページで「🔔 受け取る」を押した端末です（ホーム画面に追加したアイコンから開いて登録した人）。ホーム画面に追加しただけで通知を登録していない人は分かりません。案件名を押すと、その案件の「おうちノート連携」タブを開きます。</p>
+      <div id="pushAllList"><div class="muted" style="font-size:.85rem;">読み込み中…</div></div>
+    </div>
+
     <div class="card" id="bxSettingCard">
       <h3>🧺 収納プラン（IKEA ボーアクセル）の部品</h3>
       <p class="muted help" style="margin:0 0 10px; font-size:.85rem;">お客様が収納の場所（幅はマスか測ったcm・ハンガー収納／棚収納）を足し、棚・カゴ・ハンガーを選んで依頼できるページ（/shuno/）の部品です。依頼は「👤 割り振り待ち」のタスクに届きます。1列ごとの標準（ハンガー収納＝棚1枚、棚収納＝棚4枚とそのブラケット）は金額に入りません。品番・寸法・目安の金額は、IKEAのサイトで確かめて直してください。金額を空にした部品は、お客様の画面に金額を出しません。</p>
@@ -4376,6 +4382,7 @@
     renderEarlyMeetings();
     renderFinanceDocs();
     renderCompanyIntro();
+    renderPushAll();
     renderBoaxelSetting();
     renderVendorCheckboxList();
     renderProjectTable();
@@ -4534,6 +4541,7 @@
         var c = {};
         (j && j.subs || []).forEach(function(x){ (c[x.projectId] = c[x.projectId] || []).push(x); });
         pushSubsCache = c; pushSubsLoadedAt = Date.now();
+        try{ renderPushAll(); }catch(e){}
         return c;
       })
       .catch(function(){ return pushSubsCache; })
@@ -4632,6 +4640,33 @@
     if(proj && !pushSubsLoadedAt){ loadPushSubs().then(function(){ if(state.currentProjectId===pid){ prolineRowsDraft = prolineRowsDraft || null; var w2 = document.getElementById("prolineUidRows"); if(w2) w2.dataset.pid = ""; renderLineNotifyBox(projectById(pid)); } }); }
   }
   // お客様が「受け取る」にした端末の一覧（名前を直す・テスト・外す）
+  // 全案件の通知の端末（業者・設定タブ）
+  function renderPushAll(){
+    var box = document.getElementById("pushAllList"); if(!box) return;
+    var ids = Object.keys(pushSubsCache||{});
+    if(!pushSubsLoadedAt){ box.innerHTML = '<div class="muted" style="font-size:.85rem;">読み込み中…</div>'; return; }
+    var rows = ids.map(function(pid){
+      var subs = (pushSubsCache[pid]||[]).slice().sort(function(a,b){ return String(b.createdAt||"").localeCompare(String(a.createdAt||"")); });
+      var p = projectById(pid);
+      return { pid:pid, p:p, subs:subs, act:subs.filter(function(x){ return !x.disabledAt; }).length, last:subs.length?String(subs[0].createdAt||""):"" };
+    }).filter(function(r){ return r.subs.length; }).sort(function(a,b){ return b.last.localeCompare(a.last); });
+    if(!rows.length){ box.innerHTML = '<div class="muted" style="font-size:.85rem;">まだ登録しているお客様はいません。</div>'; return; }
+    var nAct = rows.filter(function(r){ return r.act; }).length;
+    function md(v){ return v ? String(v).slice(5,10).replace("-","/") : ""; }
+    box.innerHTML = '<div style="font-size:.85rem; margin-block-end:6px;">通知が届くお客様：<b>'+nAct+'件</b>（登録したことがある案件 '+rows.length+'件）</div>'+
+      rows.map(function(r){
+        var nm = r.p ? (r.p.name||r.p.customer||"名前なし") : "（削除した案件）";
+        var head = r.p && !r.p.deletedAt ? '<a href="#" data-pushallopen="'+escapeHtml(r.pid)+'" style="font-weight:700;">'+escapeHtml(nm)+'</a>' : '<b>'+escapeHtml(nm)+'</b>';
+        return '<div style="padding:6px 0; border-top:1px solid var(--border);">'+
+          '<div class="row" style="gap:6px; align-items:center; flex-wrap:wrap;">'+head+
+            (r.act ? '<span class="pill" style="background:var(--accent); color:#fff;">届く '+r.act+'台</span>' : '<span class="pill" style="background:#f3d6d0;">今は届かない</span>')+'</div>'+
+          r.subs.map(function(x){
+            var st = x.disabledAt ? '止まっている（'+(x.disabledWhy==="customer"?"お客様がやめた":x.disabledWhy==="staff"?"外した":"届かない")+'）' : '届く';
+            return '<div class="muted" style="font-size:.85rem; padding-inline-start:10px;">・'+escapeHtml(x.name||"名前なし")+'：'+st+'／'+(x.page==="kiroku"?"お打合せの記録ページ":"おうちノート")+'／'+md(x.createdAt)+' 登録'+(x.lastOkAt?'／最後に届いた '+md(x.lastOkAt):'')+'</div>';
+          }).join("")+
+        '</div>';
+      }).join("");
+  }
   function renderPushDevBox(proj){
     var box = document.getElementById("pushDevBox");
     if(!box) return;
@@ -21904,6 +21939,14 @@
       // 送り方（📱LINE／🔔通知）は選んだらすぐ保存する（保存ボタンの押し忘れで、LINEも届いてしまうのを防ぐ）
       if(e.target && e.target.matches("[data-plpush]")) saveProlineUid(); });
     document.getElementById("btnLineNotify").addEventListener("click", sendLineNotify);
+    document.getElementById("pushAllCard").addEventListener("click", function(e){
+      if(e.target.closest("[data-pushallreload]")){ document.getElementById("pushAllList").innerHTML='<div class="muted" style="font-size:.85rem;">読み込み中…</div>'; loadPushSubs(true).then(renderPushAll); return; }
+      var a = e.target.closest("[data-pushallopen]"); if(!a) return;
+      e.preventDefault();
+      var pid = a.getAttribute("data-pushallopen");
+      switchTab("projects"); openProjectDetail(pid);
+      var b = document.querySelector('.sub-btn[data-sub="okainote"]'); if(b) b.click();
+    });
     document.getElementById("pushDevBox").addEventListener("click", async function(e){
       var proj = projectById(state.currentProjectId); if(!proj) return;
       var redraw = async function(){ await loadPushSubs(true); var w = document.getElementById("prolineUidRows"); if(w && !w.contains(document.activeElement)) w.dataset.pid = ""; renderLineNotifyBox(projectById(proj.id)); refreshMessageLine(); };
