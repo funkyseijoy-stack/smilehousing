@@ -2212,6 +2212,12 @@
   <section class="panel" id="panel-settings">
     <div class="detailhead"><button class="backbtn" data-backhome="1">← ホームへ</button></div>
     <div class="row" style="justify-content:flex-end; margin-block-end:8px;"><button type="button" class="btn secondary small" data-bnavgo-inline="brand">🎨 アプリアイコンを変える</button></div>
+    <div class="card" id="pageLinksCard">
+      <h3>🔗 お客様にご案内するページのURL</h3>
+      <p class="muted help" style="margin:0 0 8px; font-size:.85rem;">ログイン不要で、どなたでも開けるページです。ホームページ・Instagram・LINE・チラシなどに貼ってご案内ください。</p>
+      <div id="pageLinksList"></div>
+    </div>
+
     <div class="card revealbox" id="vendorAddCard" hidden>
       <h3>業者を追加</h3>
       <div class="addform">
@@ -2226,12 +2232,6 @@
       <div class="row" style="justify-content:space-between; align-items:center; margin-block-end:10px;"><h2 style="margin:0;">業者一覧</h2><button type="button" class="btn small" data-reveal="vendorAddCard">＋ 業者を追加</button></div>
       <div class="tablewrap"><table><thead><tr><th>業者名</th><th>カテゴリ</th><th>方法</th><th>メール</th><th></th></tr></thead><tbody id="vendorTableBody"></tbody></table></div>
       <div class="empty" id="vendorEmpty" hidden>業者が登録されていません。</div>
-    </div>
-
-    <div class="card" id="pageLinksCard">
-      <h3>🔗 お客様にご案内するページのURL</h3>
-      <p class="muted help" style="margin:0 0 8px; font-size:.85rem;">ログイン不要で、どなたでも開けるページです。ホームページ・Instagram・LINE・チラシなどに貼ってご案内ください。</p>
-      <div id="pageLinksList"></div>
     </div>
 
     <div class="card" id="shiryoCard">
