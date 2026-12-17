@@ -11,5 +11,7 @@
 /app/*  /app/index.html  200!
 /gallery  /gallery/index.html  200!
 /shuno  /shuno/index.html  200!
+/shiryo  /shiryo/index.html  200!
+/shiryo/*  /shiryo/index.html  200!
 /shuno/*  /shuno/index.html  200!
 /*  /index.html  200

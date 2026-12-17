@@ -2228,6 +2228,26 @@
       <div class="empty" id="vendorEmpty" hidden>業者が登録されていません。</div>
     </div>
 
+    <div class="card" id="pageLinksCard">
+      <h3>🔗 お客様にご案内するページのURL</h3>
+      <p class="muted help" style="margin:0 0 8px; font-size:.85rem;">ログイン不要で、どなたでも開けるページです。ホームページ・Instagram・LINE・チラシなどに貼ってご案内ください。</p>
+      <div id="pageLinksList"></div>
+    </div>
+
+    <div class="card" id="shiryoCard">
+      <h3>📮 資料請求ページ（/shiryo/）</h3>
+      <p class="muted help" style="margin:0 0 8px; font-size:.85rem;">お客様が資料を選び、郵送かPDFで受け取れるページです。届いたご請求は、ホームのタスクの「👤 割り振り待ち」に入り、共有Gmailと朋子のLINE WORKSにも知らせます。お客様には確認メール（PDFのリンク付き）が自動で届きます。PDFは「PDFのURL」にDropboxなどの共有リンクを貼るか、「📎 PDFを入れる」で4MBまでのファイルを入れてください（カタログなど大きいファイルは共有リンクで）。PDFの無い資料は郵送だけになります。</p>
+      <label class="row" style="gap:6px; margin-block-end:6px;"><input type="checkbox" id="shrOn"> 資料請求ページを公開する</label>
+      <label class="field">ページの上の説明（空なら標準の文）<input type="text" id="shrIntro" maxlength="200"></label>
+      <div id="shrItems"></div>
+      <input type="file" id="shrPdfFile" accept="application/pdf" hidden>
+      <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center; margin-block-start:8px;">
+        <button type="button" class="btn secondary small" id="btnShrAdd">＋ 資料を足す</button>
+        <button type="button" class="btn" id="btnShrSave">保存</button>
+        <span class="muted" id="shrStatus" style="font-size:.85rem;"></span>
+      </div>
+    </div>
+
     <div class="card" id="pushAllCard">
       <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><h3 style="margin:0;">🔔 アプリの通知を受け取っているお客様（全案件）</h3><button type="button" class="btn secondary small" data-pushallreload>↻ 取り直す</button></div>
       <p class="muted help" style="margin:6px 0 8px; font-size:.85rem;">お客様がおうちノート・お打合せの記録ページで「🔔 受け取る」を押した端末です（ホーム画面に追加したアイコンから開いて登録した人）。ホーム画面に追加しただけで通知を登録していない人は分かりません。案件名を押すと、その案件の「おうちノート連携」タブを開きます。</p>
@@ -4383,6 +4403,8 @@
     renderFinanceDocs();
     renderCompanyIntro();
     renderPushAll();
+    renderPageLinks();
+    renderShiryoSetting();
     renderBoaxelSetting();
     renderVendorCheckboxList();
     renderProjectTable();
@@ -4640,6 +4662,122 @@
     if(proj && !pushSubsLoadedAt){ loadPushSubs().then(function(){ if(state.currentProjectId===pid){ prolineRowsDraft = prolineRowsDraft || null; var w2 = document.getElementById("prolineUidRows"); if(w2) w2.dataset.pid = ""; renderLineNotifyBox(projectById(pid)); } }); }
   }
   // お客様が「受け取る」にした端末の一覧（名前を直す・テスト・外す）
+  // ---- お客様にご案内するページのURL（業者・設定） ----
+  function renderPageLinks(){
+    var box = document.getElementById("pageLinksList"); if(!box) return;
+    var o = location.origin, bx = (state.settings && state.settings.boaxel) || {};
+    var shr = (state.settings && state.settings.shiryo) || null;
+    var rows = [
+      { name:"📅 ショールーム見学＆おうち相談のご予約", url:o+"/yoyaku/", note:"新規のお客様の予約ページ" },
+      { name:"📮 資料請求", url:o+"/shiryo/", note: (shr && shr.on===false) ? "いまは公開していません（下の設定で公開）" : "" },
+      { name:"🏡 施工事例・イメージ集", url:o+"/gallery/", note:"" },
+      { name:"🧺 収納プラン（OBのお客様向け）", url:o+"/shuno/", note: bx.publicOn ? "" : "いまは公開していません（収納プランの設定で公開）" }
+    ];
+    box.innerHTML = rows.map(function(r){
+      return '<div style="padding:8px 0; border-top:1px solid var(--border);">'+
+        '<div style="font-weight:700;">'+escapeHtml(r.name)+'</div>'+
+        '<div class="row" style="gap:6px; align-items:center; flex-wrap:wrap; margin-block-start:4px;">'+
+          '<input type="text" readonly value="'+escapeHtml(r.url)+'" style="flex:1 1 260px; min-width:0;" data-plsel>'+
+          '<button type="button" class="btn secondary small" data-plcopy="'+escapeHtml(r.url)+'">コピー</button>'+
+          '<a class="btn secondary small" href="'+escapeHtml(r.url)+'" target="_blank" rel="noopener">開く</a></div>'+
+        (r.note ? '<div class="muted" style="font-size:.85rem; margin-block-start:2px;">'+escapeHtml(r.note)+'</div>' : '')+
+      '</div>';
+    }).join("");
+  }
+  // ---- 資料請求ページの設定（settings/main.shiryo={on,intro,items:[{id,name,desc,mail,pdfUrl,pdfName,other}]}） ----
+  // 最初の資料は netlify/functions/shiryo.mts の SHIRYO_DEFAULTS と同じ内容
+  var SHIRYO_DEFAULTS = [
+    { id:"asolie", name:"ASOLIE（アソリエ）カタログ", desc:"ASOLIEの家づくりがわかるカタログです。", mail:true, pdfUrl:"", pdfName:"", other:false },
+    { id:"jirei", name:"施工事例集", desc:"住まいるハウジングが建てたお家の写真集です。", mail:true, pdfUrl:"", pdfName:"", other:false },
+    { id:"other", name:"その他の資料", desc:"ご希望の資料を、下の欄にお書きください。", mail:true, pdfUrl:"", pdfName:"", other:true }
+  ];
+  var shrEdit = null, shrPdfFor = null;
+  function renderShiryoSetting(force){
+    if(shrEdit && shrEdit.dirty && !force) return;
+    var c = (state.settings && state.settings.shiryo) || null;
+    shrEdit = JSON.parse(JSON.stringify(c && Array.isArray(c.items) && c.items.length ? c.items : SHIRYO_DEFAULTS));
+    var on = document.getElementById("shrOn"); if(!on) return;
+    on.checked = !c || c.on !== false;
+    document.getElementById("shrIntro").value = (c && c.intro) || "";
+    var st = document.getElementById("shrStatus");
+    if(st) st.textContent = c ? ("最終保存："+String(c.updatedAt||"").slice(0,10)+(c.updatedBy?"（"+c.updatedBy+"）":"")) : "まだ保存されていません（このままでも、いまの内容で公開されます）";
+    shrDraw();
+  }
+  function shrDraw(){
+    var box = document.getElementById("shrItems"); if(!box || !shrEdit) return;
+    box.innerHTML = shrEdit.map(function(it, i){
+      return '<div style="border:1px solid var(--border); border-radius:10px; padding:10px; margin-block:8px;" data-shri="'+i+'">'+
+        '<div class="row" style="gap:6px; flex-wrap:wrap;"><input type="text" data-shrf="name" value="'+escapeHtml(it.name||"")+'" placeholder="資料の名前" style="flex:1 1 200px; font-weight:700;">'+
+          '<button type="button" class="btn secondary small" data-shrup="'+i+'">▲</button><button type="button" class="btn secondary small" data-shrdel="'+i+'">✕</button></div>'+
+        '<input type="text" data-shrf="desc" value="'+escapeHtml(it.desc||"")+'" placeholder="ひとこと説明（任意）" style="width:100%; margin-block-start:6px;">'+
+        '<div class="row" style="gap:12px; flex-wrap:wrap; margin-block-start:6px;">'+
+          '<label class="row" style="gap:4px;"><input type="checkbox" data-shrf="mail"'+(it.mail!==false?" checked":"")+'> 📮 郵送できる</label>'+
+          '<label class="row" style="gap:4px;"><input type="checkbox" data-shrf="other"'+(it.other?" checked":"")+'> お客様に希望を書いてもらう（その他）</label></div>'+
+        '<div class="row" style="gap:6px; flex-wrap:wrap; align-items:center; margin-block-start:6px;">'+
+          '<input type="text" data-shrf="pdfUrl" value="'+escapeHtml(it.pdfUrl||"")+'" placeholder="📄 PDFのURL（空ならPDFなし）" style="flex:1 1 260px; min-width:0;">'+
+          '<button type="button" class="btn secondary small" data-shrpdf="'+i+'">📎 PDFを入れる</button>'+
+          (it.pdfUrl ? '<a class="btn secondary small" href="'+escapeHtml(it.pdfUrl)+'" target="_blank" rel="noopener">開く</a>' : '')+'</div>'+
+        (it.pdfName ? '<div class="muted" style="font-size:.85rem;">入れたファイル：'+escapeHtml(it.pdfName)+'</div>' : '')+
+      '</div>';
+    }).join("");
+  }
+  function shrRead(){
+    if(!shrEdit) return;
+    document.querySelectorAll("#shrItems [data-shri]").forEach(function(row){
+      var it = shrEdit[Number(row.getAttribute("data-shri"))]; if(!it) return;
+      row.querySelectorAll("[data-shrf]").forEach(function(el){
+        var k = el.getAttribute("data-shrf");
+        it[k] = el.type==="checkbox" ? el.checked : el.value.trim();
+      });
+    });
+  }
+  async function saveShiryoSetting(){
+    shrRead();
+    var items = shrEdit.filter(function(it){ return String(it.name||"").trim(); });
+    var bad = items.filter(function(it){ return it.mail===false && !it.pdfUrl && !it.other; });
+    if(bad.length && !confirm("「"+bad.map(function(x){return x.name;}).join("、")+"」は郵送もPDFも無いので、お客様には出ません。このまま保存しますか？")) return;
+    state.settings = state.settings || {};
+    state.settings.shiryo = { on: document.getElementById("shrOn").checked, intro: document.getElementById("shrIntro").value.trim(), items: items, updatedAt: nowIso(), updatedBy: state.currentUser||"" };
+    var ok = await saveDoc("settings","main", state.settings);
+    if(ok===false){ toast("⚠ 保存できませんでした。もう一度押してください"); return; }
+    shrEdit.dirty = false;
+    logActivity("資料請求ページの設定を保存しました");
+    toast("✓ 資料請求ページの設定を保存しました");
+    renderShiryoSetting(true); renderPageLinks();
+  }
+  function wireShiryo(){
+    document.getElementById("pageLinksCard").addEventListener("click", function(e){
+      var b = e.target.closest("[data-plcopy]"); if(b){ var u = b.getAttribute("data-plcopy");
+        (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function(){ toast("URLをコピーしました"); }, function(){ prompt("このURLをコピーしてください", u); }); return; }
+      var i = e.target.closest("[data-plsel]"); if(i) i.select();
+    });
+    var card = document.getElementById("shiryoCard");
+    card.addEventListener("input", function(){ if(shrEdit) shrEdit.dirty = true; document.getElementById("shrStatus").textContent = "未保存の変更があります"; });
+    card.addEventListener("change", function(){ if(shrEdit) shrEdit.dirty = true; });
+    card.addEventListener("click", function(e){
+      var t;
+      if((t = e.target.closest("[data-shrup]"))){ shrRead(); var i = Number(t.getAttribute("data-shrup")); if(i>0){ var x = shrEdit.splice(i,1)[0]; shrEdit.splice(i-1,0,x); shrEdit.dirty = true; shrDraw(); } return; }
+      if((t = e.target.closest("[data-shrdel]"))){ shrRead(); var j = Number(t.getAttribute("data-shrdel")); if(confirm("「"+(shrEdit[j].name||"この資料")+"」を外しますか？（保存を押すまでは変わりません）")){ shrEdit.splice(j,1); shrEdit.dirty = true; shrDraw(); } return; }
+      if((t = e.target.closest("[data-shrpdf]"))){ shrRead(); shrPdfFor = Number(t.getAttribute("data-shrpdf")); document.getElementById("shrPdfFile").click(); return; }
+    });
+    document.getElementById("btnShrAdd").addEventListener("click", function(){ if(!shrEdit) renderShiryoSetting(true); shrRead(); shrEdit.push({ id:"s"+Date.now().toString(36), name:"", desc:"", mail:true, pdfUrl:"", pdfName:"", other:false }); shrEdit.dirty = true; shrDraw(); });
+    document.getElementById("btnShrSave").addEventListener("click", saveShiryoSetting);
+    document.getElementById("shrPdfFile").addEventListener("change", async function(){
+      var f = this.files && this.files[0]; this.value = "";
+      if(!f || shrPdfFor==null || !shrEdit[shrPdfFor]) return;
+      if(f.size > 4*1048576){ toast("4MBより大きいPDFは入れられません。Dropboxなどの共有リンクを「PDFのURL」に貼ってください"); return; }
+      try{
+        var dataUrl = await new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(r.result); }; r.onerror = rej; r.readAsDataURL(f); });
+        var res = await fetch('/api/staff-upload-photo', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ slug:"shiryo", dataUrl: dataUrl }) });
+        if(!res.ok) throw new Error("http_"+res.status);
+        var j = await res.json();
+        var it = shrEdit[shrPdfFor];
+        it.pdfUrl = '/api/get-photo?slug=shiryo&key='+encodeURIComponent(j.key); it.pdfName = f.name;
+        shrEdit.dirty = true; shrDraw();
+        document.getElementById("shrStatus").textContent = "PDFを入れました。「保存」を押すとお客様のページに出ます";
+      }catch(e){ toast("PDFを入れられませんでした（"+(e.message||"")+"）。もう一度お試しください"); }
+    });
+  }
   // 全案件の通知の端末（業者・設定タブ）
   function renderPushAll(){
     var box = document.getElementById("pushAllList"); if(!box) return;
@@ -5304,7 +5442,7 @@
   }
   function kanStackCard(t){
     var st = t.status||"未着手";
-    var src = t.fromGmail ? "✉️ メール" : (t.fromBoaxel ? "🧺 収納プラン" : t.fromSampleRequest ? "📦 サンプル請求" : (t.fromCustomerMessage||t.fromCustomerChange ? "🏠 お客様から" : (t.quoteReg ? "📄 見積" : "")));
+    var src = t.fromGmail ? "✉️ メール" : t.fromShiryo ? "📮 資料請求" : (t.fromBoaxel ? "🧺 収納プラン" : t.fromSampleRequest ? "📦 サンプル請求" : (t.fromCustomerMessage||t.fromCustomerChange ? "🏠 お客様から" : (t.quoteReg ? "📄 見積" : "")));
     var waiting = isAssignWaiting(t) || (!!t.projAssigned && !t.assignee && !t.private && st!=="完了");
     return '<div class="kwaititem">'+
       ((st!=="未着手" && st!=="完了") || src ? '<div class="kmst">'+(st!=="未着手" && st!=="完了" ? '<span class="kmstpill" style="--c:'+(STATUS_COLORS[st]||"var(--muted)")+'">'+escapeHtml(st)+'</span>' : '')+(src?'<span class="kwaitsrc">'+src+'</span>':'')+'</div>' : '')+
@@ -6105,7 +6243,7 @@
         waitCol = '<div class="kcol kwait" style="--sc:#c0392b">'+
           '<div class="khead"><span class="kandot" style="background:#c0392b"></span><span>👤 割り振り待ち</span><span class="kn tabular">'+waiting.length+'</span></div>'+
           '<div class="kbody"><div class="klist">'+waiting.map(function(t){
-            var src = t.creator==="Gmail" ? "✉️ Gmailから" : (t.fromBoaxel ? "🧺 おうちノートから（収納プランのご依頼）" : t.creator==="おうちノート" ? "🏠 おうちノートから" : (t.creator==="お打合せの記録ページ" ? "📝 お打合せの記録ページから" : (t.creator ? "作成："+t.creator : "")));
+            var src = t.creator==="Gmail" ? "✉️ Gmailから" : t.fromShiryo ? "📮 資料請求ページから" : (t.fromBoaxel ? "🧺 おうちノートから（収納プランのご依頼）" : t.creator==="おうちノート" ? "🏠 おうちノートから" : (t.creator==="お打合せの記録ページ" ? "📝 お打合せの記録ページから" : (t.creator ? "作成："+t.creator : "")));
             return '<div class="kwaititem">'+(src?'<div class="kwaitsrc">'+escapeHtml(src)+'</div>':'')+kanCardHtml(t, t.status||"未着手")+
               '<button type="button" class="btn small kassignbtn" data-assigntask="'+escapeHtml(t.id)+'">👤 担当者を割り振る</button>'+
               '<button type="button" class="btn small secondary kassignbtn" data-projtask="'+escapeHtml(t.id)+'" title="担当者を決めずに、案件のタスクとして登録する">📁 案件に登録'+(t.projectId ? "（"+escapeHtml((projectById(t.projectId)||{}).name||"案件")+"）" : "")+'</button>'+
@@ -21939,6 +22077,7 @@
       // 送り方（📱LINE／🔔通知）は選んだらすぐ保存する（保存ボタンの押し忘れで、LINEも届いてしまうのを防ぐ）
       if(e.target && e.target.matches("[data-plpush]")) saveProlineUid(); });
     document.getElementById("btnLineNotify").addEventListener("click", sendLineNotify);
+    wireShiryo();
     document.getElementById("pushAllCard").addEventListener("click", function(e){
       if(e.target.closest("[data-pushallreload]")){ document.getElementById("pushAllList").innerHTML='<div class="muted" style="font-size:.85rem;">読み込み中…</div>'; loadPushSubs(true).then(renderPushAll); return; }
       var a = e.target.closest("[data-pushallopen]"); if(!a) return;
