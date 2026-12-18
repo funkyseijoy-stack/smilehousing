@@ -427,6 +427,8 @@
   .noteitem .ntitle{ font-size:.92rem; font-weight:700; }
   .noteitem .nhead{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-block-end:8px; }
   .noteitem .ntext{ font-size:.85rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msgdel{ margin-inline-start:8px; font-size:.85rem; padding:1px 8px; border-radius:999px; border:1px solid var(--border); background:transparent; color:var(--muted); cursor:pointer; }
+  .msgdel:hover{ color:#c0392b; border-color:#c0392b; }
   .msglink{ color:#2b6cb0; text-decoration:underline; overflow-wrap:anywhere; word-break:break-all; }
   .noteitem .nbox{ border-radius:10px; padding:8px 10px; margin-block-end:8px; }
   .noteitem .nbox .nboxlabel{ font-size:.85rem; font-weight:700; margin-block-end:3px; }
@@ -10388,7 +10390,7 @@
     var rows = liveMessages().filter(function(m){ return m.projectId===state.currentProjectId; }).slice().sort(function(a,b){ return (a.createdAt||"").localeCompare(b.createdAt||""); });
     // 表示は新しいものを上に（タブの印の数え方は古い順の rows のまま）
     var html = rows.slice().reverse().map(function(m){
-      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱LINEは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
+      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱LINEは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+(!m.fromCustomer ? '<button type="button" class="msgdel" data-msgdel="'+escapeHtml(m.id)+'" title="このメッセージを削除">🗑 削除</button>' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
     }).join("");
     // 案件の「メッセージ」タブと「ヒアリング」タブの両方に同じやりとりを出す
     [["messageList","messageEmpty"],["hearMsgList","hearMsgEmpty"]].forEach(function(ids){
@@ -10607,6 +10609,20 @@
     if(over) toast("一度に送れるのは10件までです");
     inp.value = "";
     renderMsgPending(key);
+  });
+  // スタッフが送ったメッセージの削除（2026年12月18日〜）：ゴミ箱へ移す（deletedAt）。お客様の画面からは跡を残さず消える。
+  async function deleteMessage(id){
+    var m = state.messages.find(function(x){ return x.id===id; });
+    if(!m || m.fromCustomer || m.deletedAt) return;
+    var head = String(m.content||"").replace(/\s+/g," ").slice(0,40) || ((m.files&&m.files.length) ? "写真・資料"+m.files.length+"件" : "");
+    var note = (m.lineNotifiedAt || m.pushNotifiedAt) ? "\n\n※ スマホへのお知らせ（LINE・通知）はもう届いているため、取り消せません。" : (m.lineQueuedAt ? "\n\n※ 送る予定のスマホへのお知らせは止まりません（ノートを開いてもメッセージは出ません）。" : "");
+    if(!confirm("このメッセージを削除しますか？\n「"+head+"」\n\nおうちノート・お打合せの記録ページからも消えます（ゴミ箱から戻せます）。"+note)) return;
+    await softDelete("messages", "messages", id, "メッセージ");
+    toast("🗑 メッセージを削除しました（ゴミ箱から戻せます）");
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest && e.target.closest("[data-msgdel]");
+    if(b){ e.preventDefault(); deleteMessage(b.dataset.msgdel); }
   });
   async function sendMessage(from){
     var hear = from === "hear";
@@ -15903,6 +15919,7 @@
     state.albumPhotos.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label=(p.kind==="reference"?"参考写真":"アルバム写真"); items.push({kind:label, label:(p.fileName||""), ts:p.deletedAt, restore:function(){restoreItem("albumPhotos","albumPhotos",p.id,label);}, purge:function(){return purgeItem("albumPhotos","albumPhotos",p.id,label);}}); });
     state.imageBoard.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label="イメージ写真"; items.push({kind:label, label:(p.place||"")+(p.fileName?"："+p.fileName:""), ts:p.deletedAt, restore:function(){restoreItem("imageBoard","imageBoard",p.id,label);}, purge:function(){return purgeItem("imageBoard","imageBoard",p.id,label);}}); });
     state.sitePhotos.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label="現場写真"; items.push({kind:label, label:(p.place||"")+(p.fileName?"："+p.fileName:""), ts:p.deletedAt, restore:function(){restoreItem("sitePhotos","sitePhotos",p.id,label);}, purge:function(){return purgeItem("sitePhotos","sitePhotos",p.id,label);}}); });
+    state.messages.filter(function(m){return m.deletedAt;}).forEach(function(m){ var pj=projectById(m.projectId); var label="メッセージ"; items.push({kind:label, label:(pj?(pj.customer||pj.name)+"：":"")+String(m.content||"写真・資料").slice(0,20), ts:m.deletedAt, restore:function(){restoreItem("messages","messages",m.id,label);}, purge:function(){return purgeItem("messages","messages",m.id,label);}}); });
     state.reservations.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label="予約「"+(p.type||"")+" "+(p.date||"")+"」"; items.push({kind:"予約", label:(p.type||"")+" "+(p.date||""), ts:p.deletedAt, restore:function(){restoreItem("reservations","reservations",p.id,label);}, purge:function(){return purgeItem("reservations","reservations",p.id,label);}}); });
     items.sort(function(a,b){ return (b.ts||"").localeCompare(a.ts||""); });
     empty.hidden = items.length !== 0;
