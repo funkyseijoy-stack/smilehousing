@@ -573,6 +573,35 @@ export default async (req: Request, context: Context) => {
       return json({ ok: true, profile });
     }
     // 追加見積りの「承認」「見送り」（お客様の回答。「承認依頼」に戻すこともできる）
+    // ホームの「❓ 住まいるからの確認」へのお客様の回答（住まいるアプリの「お客様への確認」＝confirmItems）。回答は社内タスクにもする
+    if (body.action === "confirmAnswer") {
+      const cid = String(body.id || "");
+      const answer = String(body.answer || "").trim().slice(0, 1000);
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(cid) || !answer) return json({ error: "invalid_request" }, 400);
+      const item: any = await store.get(`confirmItems/${cid}`, { type: "json", consistency: "strong" }).catch(() => null);
+      if (!item || item.deletedAt || item.projectId !== projectId || item.kind !== "confirm" || item.showHome !== true) return json({ error: "not_found" }, 404);
+      if (String(item.answer || "").trim()) return json({ error: "answered" }, 409);
+      if (item.responseType !== "自由入力" && !(item.options || []).includes(answer)) return json({ error: "invalid_option" }, 400);
+      const now = new Date().toISOString();
+      item.answer = answer; item.answeredAt = now; item.answeredBy = "customer"; item.updatedAt = now;
+      await store.setJSON(`confirmItems/${cid}`, item);
+      const q = String(item.content || "");
+      try {
+        const taskId = `task_cf_${cid}`;
+        await store.setJSON(`tasks/${taskId}`, {
+          id: taskId, projectId, content: `【確認へのお返事】${q}\n→ ${answer}`,
+          assignee: "", instructor: "お客様", creator: "おうちノート",
+          hasDeadline: false, deadline: "", requestTo: "", requestMethod: "",
+          attachmentAssetIds: [], attachments: item.attachments || [], private: false, reflected: false, reflectedAt: null,
+          status: "未着手", fromCustomerConfirm: { confirmId: cid }, createdAt: now, updatedAt: now,
+        });
+      } catch (e) { console.error("confirm task failed", e); }
+      await sendNotifyMail(
+        `【おうちノート】${project.customer || "お客様"}様から確認へのお返事が届きました`,
+        `${project.customer || "お客様"}様（${project.name || ""}）から、確認へのお返事が届きました。\n\n確認：${q}\nお返事：${answer}\n\n住まいるアプリの「お客様への確認」でご覧いただけます。`
+      );
+      return json({ ok: true, id: cid });
+    }
     if (body.action === "estimateRespond") {
       const estId = String(body.id || "");
       const response = String(body.response || "");
@@ -678,7 +707,7 @@ export default async (req: Request, context: Context) => {
   }
 
   // ---------- お客様画面に表示するデータ ----------
-  const [specPhotos, notes, attachments, album, messages, reservations, decisions, notices, okaiCustomer, imageBoard, tasks, requests] = await Promise.all([
+  const [specPhotos, notes, attachments, album, messages, reservations, decisions, notices, okaiCustomer, imageBoard, tasks, requests, confirmItems] = await Promise.all([
     listCollection(store, "specPhotos", projectId),
     listCollection(store, "meetingNotes", projectId),
     listCollection(store, "attachments", projectId),
@@ -691,6 +720,7 @@ export default async (req: Request, context: Context) => {
     listCollection(store, "imageBoard", projectId),
     listCollection(store, "tasks", projectId),
     listCollection(store, "requests", projectId),
+    listCollection(store, "confirmItems", projectId),
   ]);
 
   // 「変更依頼中」: 打合せ記録・仕様履歴から作った業者タスクが、まだ完了していない間だけ true。
@@ -1155,6 +1185,22 @@ export default async (req: Request, context: Context) => {
           files: Array.isArray(m.files) ? m.files.filter((f: any) => f && f.url).map((f: any) => ({ url: f.url, contentType: f.contentType || "", name: f.name || "" })) : [] };
       })
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    // ホームの「📌 大事なメッセージ」：スタッフが送ったメッセージのうち「ホームに出す」を付けたもの
+    pinnedMessages: messages
+      .filter((m: any) => m.homePin === true && !m.fromCustomer)
+      .map((m: any) => ({ id: m.id, content: m.content || "", at: m.homePinAt || m.createdAt || "", createdAt: m.createdAt || "", files: (m.files || []).map(fileOf).filter((f: any) => f && f.url) }))
+      .sort((a: any, b: any) => b.at.localeCompare(a.at)),
+    // ホームの「❓ 住まいるからの確認」：「おうちノートに出す」を付けた、まだ回答のない確認だけ
+    confirms: confirmItems
+      .filter((x: any) => x.kind === "confirm" && x.showHome === true && !String(x.answer || "").trim())
+      .map((x: any) => ({ id: x.id, content: x.content || "", free: x.responseType === "自由入力", options: x.responseType === "自由入力" ? [] : (x.options || []), deadline: x.hasDeadline ? (x.deadline || "") : "",
+        at: x.showHomeAt || x.createdAt || "", files: (x.attachments || []).map(fileOf).filter((f: any) => f && f.url) }))
+      .sort((a: any, b: any) => (a.deadline || "9999").localeCompare(b.deadline || "9999") || b.at.localeCompare(a.at)),
+    // ホームの「🔎 ただいま確認しています」：お客様に頼まれた確認ごと。お返事済みは14日間だけ残す
+    custAsks: confirmItems
+      .filter((x: any) => x.kind === "custask" && x.showHome === true && (!x.doneAt || Date.now() - (Date.parse(x.doneAt) || 0) < 14 * 86400000))
+      .map((x: any) => ({ id: x.id, content: x.content || "", at: x.createdAt || "", doneAt: x.doneAt || "", reply: x.doneAt ? (x.reply || "") : "" }))
+      .sort((a: any, b: any) => (a.doneAt ? 1 : 0) - (b.doneAt ? 1 : 0) || b.at.localeCompare(a.at)),
     reservations: resv,
     nextReservation: resv.find((r) => r.date >= today) || null,
     notices: notices

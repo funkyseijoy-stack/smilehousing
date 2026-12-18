@@ -428,6 +428,8 @@
   .noteitem .nhead{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-block-end:8px; }
   .noteitem .ntext{ font-size:.85rem; white-space:pre-wrap; overflow-wrap:anywhere; }
   .msgdel{ margin-inline-start:8px; font-size:.85rem; padding:1px 8px; border-radius:999px; border:1px solid var(--border); background:transparent; color:var(--muted); cursor:pointer; }
+  .mhome{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block-start:8px; }
+  .mhome .btn.on{ border-color:var(--accent-ink); color:var(--accent-ink); font-weight:700; }
   .msgdel:hover{ color:#c0392b; border-color:#c0392b; }
   .msglink{ color:#2b6cb0; text-decoration:underline; overflow-wrap:anywhere; word-break:break-all; }
   .noteitem .nbox{ border-radius:10px; padding:8px 10px; margin-block-end:8px; }
@@ -1759,8 +1761,16 @@
               <label class="field">期限<input type="date" id="cfDeadline"></label>
             </div>
             <label class="field">添付（写真・PDFなど・任意）<input type="file" id="cfAttachment" multiple></label>
+            <label class="field" style="flex-direction:row; align-items:center; gap:6px;"><input type="checkbox" id="cfShowHome" checked> 🏠 おうちノートのホームに出す（お客様がその場で回答できます）</label>
             <div class="row"><button class="btn" id="btnAddConfirm">確認事項を追加</button></div>
           </div>
+        </div>
+        <div class="card">
+          <h3>🔎 お客様からの確認ごと</h3>
+          <p class="muted help" style="margin:0 0 10px; font-size:.85rem;">お客様に頼まれて、こちらで確認していることです。おうちノートのホームに「ただいま確認しています」と出ます。</p>
+          <div id="custAskList" style="display:flex; flex-direction:column; gap:8px;"></div>
+          <div class="empty" id="custAskEmpty" hidden>まだ確認ごとがありません。</div>
+          <button type="button" class="btn secondary" data-askadd="" style="margin-block-start:12px;">＋ 確認ごとを追加</button>
         </div>
         <div class="card">
           <h3>お客様の検討事項</h3>
@@ -10395,7 +10405,7 @@
     var rows = liveMessages().filter(function(m){ return m.projectId===state.currentProjectId; }).slice().sort(function(a,b){ return (a.createdAt||"").localeCompare(b.createdAt||""); });
     // 表示は新しいものを上に（タブの印の数え方は古い順の rows のまま）
     var html = rows.slice().reverse().map(function(m){
-      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱お知らせは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります'+(!m.fromCustomer && !m.pushNotifiedAt && !m.notifyCancelledAt && Date.parse(m.lineQueuedAt) > Date.now() ? '<button type="button" class="msgdel" data-msgnocancel="'+escapeHtml(m.id)+'" title="送る予定のお知らせを取り消す（メッセージは残す）">🔕 お知らせを取り消す</button>' : '') : '')+(m.notifyCancelledAt ? ' ・ 🔕お知らせは取り消し済み' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+(!m.fromCustomer ? '<button type="button" class="msgdel" data-msgdel="'+escapeHtml(m.id)+'" title="このメッセージを削除">🗑 削除</button>' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
+      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱お知らせは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります'+(!m.fromCustomer && !m.pushNotifiedAt && !m.notifyCancelledAt && Date.parse(m.lineQueuedAt) > Date.now() ? '<button type="button" class="msgdel" data-msgnocancel="'+escapeHtml(m.id)+'" title="送る予定のお知らせを取り消す（メッセージは残す）">🔕 お知らせを取り消す</button>' : '') : '')+(m.notifyCancelledAt ? ' ・ 🔕お知らせは取り消し済み' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+(!m.fromCustomer ? '<button type="button" class="msgdel" data-msgdel="'+escapeHtml(m.id)+'" title="このメッセージを削除">🗑 削除</button>' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+msgHomeHtml(m)+'</div>';
     }).join("");
     // 案件の「メッセージ」タブと「ヒアリング」タブの両方に同じやりとりを出す
     [["messageList","messageEmpty"],["hearMsgList","hearMsgEmpty"]].forEach(function(ids){
@@ -10418,6 +10428,105 @@
     }
     refreshMessageLine();
   }
+  // ---- おうちノートのホームに出す（📌 大事なメッセージ／🔎 お客様からの確認ごと） ----
+  function custAskOfMsg(m){ return state.confirmItems.find(function(x){ return x && !x.deletedAt && x.kind==="custask" && x.messageId===m.id; }) || null; }
+  function msgHomeHtml(m){
+    if(!m.fromCustomer){
+      if(m.autoWelcome) return "";
+      return '<div class="mhome"><button type="button" class="btn small secondary'+(m.homePin?' on':'')+'" aria-pressed="'+(m.homePin?'true':'false')+'" data-msgpin="'+escapeHtml(m.id)+'">'+(m.homePin?'📌 ホームに出しています（外す）':'📌 ホームに出す')+'</button></div>';
+    }
+    var x = custAskOfMsg(m);
+    if(!x) return '<div class="mhome"><button type="button" class="btn small secondary" data-askadd="'+escapeHtml(m.id)+'">🔎 「確認しています」と出す</button></div>';
+    return '<div class="mhome"><span class="pill tag">'+(x.doneAt?'✅ お返事済み':'🔎 確認中')+(x.showHome?'':'（お客様には出していません）')+'</span>'+
+      (x.doneAt?'':'<button type="button" class="btn small" data-askdone="'+escapeHtml(x.id)+'">✅ お返事済みにする</button>')+'</div>';
+  }
+  async function toggleMsgPin(id){
+    var m = state.messages.find(function(x){ return x.id===id; }); if(!m || m.fromCustomer) return;
+    m.homePin = !m.homePin; m.homePinAt = m.homePin ? nowIso() : "";
+    renderMessages();
+    var ok = await saveDoc("messages", m.id, m);
+    if(ok!==false) toast(m.homePin ? "📌 おうちノートのホームに出しました" : "ホームから外しました（メッセージは残っています）");
+  }
+  // 文を書く画面。やめる→null
+  function askHomeText(opts){
+    return new Promise(function(resolve){
+      var ov = document.createElement("div");
+      ov.className = "taskform-modal"; ov.style.zIndex = "95"; ov.style.alignItems = "center";
+      ov.innerHTML = '<div class="taskform-card" style="max-width:560px; width:100%;"><h3 style="margin:0 0 6px;">'+escapeHtml(opts.title)+'</h3>'+
+        '<div style="font-size:.85rem; margin-block-end:6px;">⚠ '+escapeHtml(opts.note)+'</div>'+
+        '<textarea rows="5" style="width:100%; box-sizing:border-box;" maxlength="1000" aria-label="'+escapeHtml(opts.title)+'"></textarea>'+
+        '<div class="row" style="gap:8px; margin-block-start:10px; flex-wrap:wrap;"><button type="button" class="btn" data-ok>'+escapeHtml(opts.ok)+'</button><button type="button" class="btn secondary" data-cancel>やめる</button></div></div>';
+      document.body.appendChild(ov);
+      var ta = ov.querySelector("textarea"); ta.value = opts.text||""; setTimeout(function(){ ta.focus(); }, 50);
+      ov.addEventListener("click", function(e){
+        if(e.target.closest("[data-cancel]")){ ov.remove(); resolve(null); return; }
+        if(e.target.closest("[data-ok]")){
+          var v = ta.value.trim();
+          if(!v && !opts.optional){ toast("内容を書いてください"); ta.focus(); return; }
+          ov.remove(); resolve(v);
+        }
+      });
+    });
+  }
+  async function addCustAsk(messageId){
+    var m = messageId ? state.messages.find(function(x){ return x.id===messageId; }) : null;
+    var pid = m ? m.projectId : state.currentProjectId;
+    if(!pid){ toast("案件を選択してください"); return; }
+    if(m && custAskOfMsg(m)) return;
+    var text = await askHomeText({ title:"🔎 お客様からの確認ごと", note:"この文が、お客様のホームの「ただいま確認しています」にそのまま出ます。", ok:"お客様に出す", text: m ? String(m.content||"").replace(/^【[^】]*】\s*/, "").slice(0,1000) : "" });
+    if(text===null) return;
+    var doc = { id: uid("ca"), projectId: pid, kind:"custask", content: text, messageId: m ? m.id : "", showHome: true, doneAt:"", reply:"", by: state.currentUser||"", createdAt: nowIso() };
+    state.confirmItems.push(doc);
+    renderMessages(); renderConfirmTab();
+    var ok = await saveDoc("confirmItems", doc.id, doc);
+    if(ok===false) return;
+    logActivity("お客様からの確認ごと「"+text.slice(0,20)+"」を追加しました");
+    toast("🔎 おうちノートに「確認中」と出しました");
+  }
+  async function doneCustAsk(id){
+    var x = state.confirmItems.find(function(y){ return y.id===id; }); if(!x) return;
+    var r = await askHomeText({ title:"✅ お返事済みにする", note:"書いたお返事はお客様の画面に出ます（書かなくてもかまいません）。14日たつと自動で消えます。", ok:"お返事済みにする", text:x.reply||"", optional:true });
+    if(r===null) return;
+    x.reply = r; x.doneAt = nowIso(); x.doneBy = state.currentUser||"";
+    renderMessages(); renderConfirmTab();
+    var ok = await saveDoc("confirmItems", x.id, x);
+    if(ok!==false) toast("✅ お返事済みにしました");
+  }
+  async function undoneCustAsk(id){
+    var x = state.confirmItems.find(function(y){ return y.id===id; }); if(!x) return;
+    x.doneAt = ""; renderMessages(); renderConfirmTab();
+    await saveDoc("confirmItems", x.id, x);
+  }
+  async function toggleCfHome(id){
+    var x = state.confirmItems.find(function(y){ return y.id===id; }); if(!x) return;
+    x.showHome = !x.showHome; if(x.showHome) x.showHomeAt = nowIso();
+    renderMessages(); renderConfirmTab();
+    var ok = await saveDoc("confirmItems", x.id, x);
+    if(ok!==false) toast(x.showHome ? "🏠 おうちノートに出しました" : "おうちノートから外しました");
+  }
+  function cfHomeBtn(x){ return '<button type="button" class="btn small secondary'+(x.showHome?' on':'')+'" aria-pressed="'+(x.showHome?'true':'false')+'" data-cfhome="'+escapeHtml(x.id)+'">'+(x.showHome?'🏠 おうちノートに出しています（外す）':'🏠 おうちノートに出す')+'</button>'; }
+  function renderCustAskList(){
+    var wrap = document.getElementById("custAskList"), empty = document.getElementById("custAskEmpty"); if(!wrap) return;
+    var rows = liveConfirmItems().filter(function(p){ return p.projectId===state.currentProjectId && p.kind==="custask"; })
+      .sort(function(a,b){ return (a.doneAt?1:0)-(b.doneAt?1:0) || (b.createdAt||"").localeCompare(a.createdAt||""); });
+    empty.hidden = rows.length!==0;
+    wrap.innerHTML = rows.map(function(x){
+      return '<div class="noteitem"><div class="row" style="justify-content:space-between; align-items:flex-start;"><div class="ntext" style="flex:1;">'+escapeHtml(x.content)+'</div><button class="btn danger-ghost small" data-delconfirm="'+escapeHtml(x.id)+'" aria-label="消す">×</button></div>'+
+        (x.reply ? '<div style="font-size:.9rem; white-space:pre-line;">お返事：'+escapeHtml(x.reply)+'</div>' : '')+
+        '<div class="mhome"><span class="pill tag">'+(x.doneAt?'✅ お返事済み '+fmtTs(x.doneAt):'🔎 確認中')+'</span>'+
+        (x.doneAt ? '<button type="button" class="btn small secondary" data-askundone="'+escapeHtml(x.id)+'">確認中に戻す</button>' : '<button type="button" class="btn small" data-askdone="'+escapeHtml(x.id)+'">✅ お返事済みにする</button>')+cfHomeBtn(x)+'</div></div>';
+    }).join("");
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest && e.target.closest("[data-msgpin],[data-askadd],[data-askdone],[data-askundone],[data-cfhome]"); if(!b) return;
+    e.preventDefault();
+    var d = b.dataset;
+    if(d.msgpin) toggleMsgPin(d.msgpin);
+    else if(d.askdone) doneCustAsk(d.askdone);
+    else if(d.askundone) undoneCustAsk(d.askundone);
+    else if(d.cfhome) toggleCfHome(d.cfhome);
+    else addCustAsk(d.askadd||"");
+  });
   // お客様からのメッセージとタスクのつながり：タスクがあれば「📋 タスク：進捗 ›」、無ければ（消えた・作られなかった）「📋 タスクにする」
   function msgSkipTask(m){
     var c = String(m.content||"");
@@ -14273,6 +14382,7 @@
     var doc = { id: uid("cf"), projectId: state.currentProjectId, kind:"confirm", content: content,
       responseType: type, options: options, answer: null, answeredAt: null,
       hasDeadline: hasDeadline, deadline: deadline||null, attachments: atts, createdAt: nowIso() };
+    if(document.getElementById("cfShowHome").checked){ doc.showHome = true; doc.showHomeAt = nowIso(); }
     state.confirmItems.push(doc);
     contentEl.value = ""; document.getElementById("cfOptions").value = "";
     document.getElementById("cfHasDeadline").checked = false; document.getElementById("cfDeadline").value = "";
@@ -14291,7 +14401,7 @@
   }
   function deleteConfirmItem(id){
     var it = state.confirmItems.find(function(x){ return x.id===id; });
-    var label = (it && it.kind==="consider" ? "お客様の検討事項" : "確認事項") + "「"+(it?(it.content||"").slice(0,20):"")+"」";
+    var label = (it && it.kind==="consider" ? "お客様の検討事項" : (it && it.kind==="custask" ? "お客様からの確認ごと" : "確認事項")) + "「"+(it?(it.content||"").slice(0,20):"")+"」";
     softDelete("confirmItems","confirmItems", id, label);
   }
   async function addConsiderItem(){
@@ -14776,7 +14886,7 @@
       var deadlineHtml = it.hasDeadline && it.deadline ? '<span class="pill tag">期限 '+escapeHtml(it.deadline)+'</span>' : "";
       var answerHtml;
       if(answered){
-        answerHtml = '<div class="muted" style="font-size:.85rem;">回答：<strong>'+escapeHtml(it.answer)+'</strong>（'+fmtTs(it.answeredAt)+'）</div>';
+        answerHtml = '<div class="muted" style="font-size:.85rem;">回答：<strong>'+escapeHtml(it.answer)+'</strong>（'+fmtTs(it.answeredAt)+(it.answeredBy==="customer"?' ・ お客様がおうちノートで回答':'')+'）</div>';
       } else if(it.responseType==="自由入力"){
         answerHtml = '<div class="row"><input type="text" class="cfFreeInput" placeholder="回答を入力" style="flex:1;"><button class="btn small" data-cfanswerfree="'+it.id+'">記録</button></div>';
       } else {
@@ -14792,7 +14902,7 @@
         '<div class="row" style="flex-wrap:wrap; gap:6px; margin-block:6px;">'+
           '<span class="pill method">'+escapeHtml(it.responseType)+'</span>'+deadlineHtml+confirmAttachmentsHtml(it.attachments)+
         '</div>'+
-        answerHtml+
+        answerHtml+(answered ? '' : '<div class="mhome">'+cfHomeBtn(it)+'</div>')+
       '</div>';
     }).join("");
   }
@@ -14827,6 +14937,7 @@
   }
   function renderConfirmTab(){
     renderConfirmList();
+    renderCustAskList();
     renderConsiderList();
   }
 
@@ -15955,7 +16066,7 @@
     state.meetingNotes.filter(function(n){return n.deletedAt;}).forEach(function(n){ items.push({kind:"打合せ記録", label:(n.content||"").slice(0,20), ts:n.deletedAt, restore:function(){restoreItem("meetingNotes","meetingNotes",n.id,"打合せ記録");}, purge:function(){return purgeItem("meetingNotes","meetingNotes",n.id,"打合せ記録");}}); });
     state.tasks.filter(function(t){return t.deletedAt && !t.mergedInto;}).forEach(function(t){ items.push({kind:"タスク", label:(t.content||"").slice(0,20), ts:t.deletedAt, restore:function(){restoreItem("tasks","tasks",t.id,"タスク");}, purge:function(){return purgeItem("tasks","tasks",t.id,"タスク");}}); });
     state.specPhotos.filter(function(p){return p.deletedAt;}).forEach(function(p){ items.push({kind:"仕様写真", label:(p.category||"")+(p.fileName?"："+p.fileName:""), ts:p.deletedAt, restore:function(){restoreItem("specPhotos","specPhotos",p.id,"仕様写真");}, purge:function(){return purgeItem("specPhotos","specPhotos",p.id,"仕様写真");}}); });
-    state.confirmItems.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label=(p.kind==="confirm"?"確認事項":"お客様の検討事項")+"「"+(p.content||"").slice(0,20)+"」"; items.push({kind:(p.kind==="confirm"?"確認事項":"お客様の検討事項"), label:(p.content||"").slice(0,20), ts:p.deletedAt, restore:function(){restoreItem("confirmItems","confirmItems",p.id,label);}, purge:function(){return purgeItem("confirmItems","confirmItems",p.id,label);}}); });
+    state.confirmItems.filter(function(p){return p.deletedAt;}).forEach(function(p){ var kn=(p.kind==="confirm"?"確認事項":(p.kind==="custask"?"お客様からの確認ごと":"お客様の検討事項")); var label=kn+"「"+(p.content||"").slice(0,20)+"」"; items.push({kind:kn, label:(p.content||"").slice(0,20), ts:p.deletedAt, restore:function(){restoreItem("confirmItems","confirmItems",p.id,label);}, purge:function(){return purgeItem("confirmItems","confirmItems",p.id,label);}}); });
     state.albumPhotos.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label=(p.kind==="reference"?"参考写真":"アルバム写真"); items.push({kind:label, label:(p.fileName||""), ts:p.deletedAt, restore:function(){restoreItem("albumPhotos","albumPhotos",p.id,label);}, purge:function(){return purgeItem("albumPhotos","albumPhotos",p.id,label);}}); });
     state.imageBoard.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label="イメージ写真"; items.push({kind:label, label:(p.place||"")+(p.fileName?"："+p.fileName:""), ts:p.deletedAt, restore:function(){restoreItem("imageBoard","imageBoard",p.id,label);}, purge:function(){return purgeItem("imageBoard","imageBoard",p.id,label);}}); });
     state.sitePhotos.filter(function(p){return p.deletedAt;}).forEach(function(p){ var label="現場写真"; items.push({kind:label, label:(p.place||"")+(p.fileName?"："+p.fileName:""), ts:p.deletedAt, restore:function(){restoreItem("sitePhotos","sitePhotos",p.id,label);}, purge:function(){return purgeItem("sitePhotos","sitePhotos",p.id,label);}}); });
@@ -22373,6 +22484,10 @@
         if(!val){ toast("回答を入力してください"); return; }
         answerConfirmItem(freeBtn.dataset.cfanswerfree, val);
       }
+    });
+    document.getElementById("custAskList").addEventListener("click", function(e){
+      var del = e.target.closest("[data-delconfirm]");
+      if(del && confirm2()) deleteConfirmItem(del.dataset.delconfirm);
     });
     document.getElementById("considerList").addEventListener("click", function(e){
       var del = e.target.closest("[data-delconfirm]");
