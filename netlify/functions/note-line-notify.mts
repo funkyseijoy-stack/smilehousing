@@ -1,6 +1,6 @@
 import type { Context, Config } from "@netlify/functions";
 import { getStore } from "@netlify/blobs";
-import { requestLineNotify, recipientsOf, jstLabel, activePushIds, projectForSend, makeItem } from "../lib/line-queue.mts";
+import { requestLineNotify, recipientsOf, jstLabel, activePushIds, projectForSend, makeItem, cancelQueuedMessage } from "../lib/line-queue.mts";
 
 // スタッフが「LINEでお知らせ」を押したとき、プロライン経由でお客様のLINEに
 // 「おうちノートが更新されました。」を送る。
@@ -46,6 +46,11 @@ export default async (req: Request, context: Context) => {
   const projectId = String(body.projectId || "");
   if (!projectId) return json({ error: "missing_fields" }, 400);
 
+  // action:"cancel"＝送る予定のお知らせから、消したメッセージの分を外す（2026年12月18日〜）
+  if (body.action === "cancel") {
+    const r: any = await cancelQueuedMessage(projectId, String(body.msgId || ""), String(body.text || ""));
+    return json({ ok: true, ...r, sendAtLabel: r.sendAt ? jstLabel(Date.parse(r.sendAt)) : "" });
+  }
   const store = getStore("staffData");
   const project: any = await store.get(`projects/${projectId}`, { type: "json" });
   if (!project || project.deletedAt) return json({ error: "not_found" }, 404);

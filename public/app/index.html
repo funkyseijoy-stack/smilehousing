@@ -10390,7 +10390,7 @@
     var rows = liveMessages().filter(function(m){ return m.projectId===state.currentProjectId; }).slice().sort(function(a,b){ return (a.createdAt||"").localeCompare(b.createdAt||""); });
     // 表示は新しいものを上に（タブの印の数え方は古い順の rows のまま）
     var html = rows.slice().reverse().map(function(m){
-      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱LINEは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+(!m.fromCustomer ? '<button type="button" class="msgdel" data-msgdel="'+escapeHtml(m.id)+'" title="このメッセージを削除">🗑 削除</button>' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
+      return '<div class="noteitem"'+(m.fromCustomer?' style="border-inline-start:4px solid #e8b04a;"':'')+'><div class="ndate">'+fmtTs(m.createdAt)+' ・ '+escapeHtml(m.sender||"")+(m.fromCustomer?' ・ お客様から':'')+(m.lineNotifiedAt ? ' ・ 📱LINEでお知らせ済み' : (m.lineQueuedAt ? ' ・ 📱お知らせは'+escapeHtml(fmtTs(m.lineQueuedAt))+'ごろ送ります'+(!m.fromCustomer && !m.pushNotifiedAt && !m.notifyCancelledAt && Date.parse(m.lineQueuedAt) > Date.now() ? '<button type="button" class="msgdel" data-msgnocancel="'+escapeHtml(m.id)+'" title="送る予定のお知らせを取り消す（メッセージは残す）">🔕 お知らせを取り消す</button>' : '') : '')+(m.notifyCancelledAt ? ' ・ 🔕お知らせは取り消し済み' : ''))+(m.pushNotifiedAt ? ' ・ 🔔通知でお知らせ済み' : '')+(m.autoWelcome ? ' ・ 🤖自動のお礼' : '')+(!m.fromCustomer ? '<button type="button" class="msgdel" data-msgdel="'+escapeHtml(m.id)+'" title="このメッセージを削除">🗑 削除</button>' : '')+'</div><div class="ntext">'+msgTagged(m)+'</div>'+((m.files&&m.files.length) ? fileThumbRowHtml(m.files) : '')+msgTaskHtml(m)+'</div>';
     }).join("");
     // 案件の「メッセージ」タブと「ヒアリング」タブの両方に同じやりとりを出す
     [["messageList","messageEmpty"],["hearMsgList","hearMsgEmpty"]].forEach(function(ids){
@@ -10559,7 +10559,7 @@
     try{
       var p = projectById(m.projectId);
       if(!p || !activePushOf(p).length) return false;
-      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"", pushOnly:true }, notifyTimingBody(tm))) });
+      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", msgId: m.id, text: msgNotifyText(m), by: state.currentUser||"", pushOnly:true }, notifyTimingBody(tm))) });
       var j = await res.json().catch(function(){ return {}; });
       if(res.ok && j.ok){
         if(j.queued){ m.lineQueuedAt = j.sendAt; toast("🔔 スマホの通知は "+(j.sendAtLabel||"あとで")+(j.fixed?" に送ります":" にまとめて送ります"), 6000); }
@@ -10611,14 +10611,44 @@
     renderMsgPending(key);
   });
   // スタッフが送ったメッセージの削除（2026年12月18日〜）：ゴミ箱へ移す（deletedAt）。お客様の画面からは跡を残さず消える。
+  // 送る予定（夜→朝10時・30分のまとめ・時間を決めて）のお知らせから、このメッセージの分を外す
+  async function cancelMessageNotify(m){
+    try{
+      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ action:"cancel", projectId: m.projectId, msgId: m.id, text: msgNotifyText(m) }) });
+      var j = await res.json().catch(function(){ return {}; });
+      if(!res.ok || !j.ok) return { ok:false };
+      return { ok:true, found: !!j.found, cancelled: !!j.cancelled, remaining: j.remaining||0, label: j.sendAtLabel||"" };
+    }catch(e){ return { ok:false }; }
+  }
+  function cancelResultText(r){
+    if(!r || !r.ok) return "⚠ 送る予定のお知らせを取り消せませんでした（通信できませんでした）";
+    if(!r.found) return "送る予定のお知らせは見つかりませんでした（もう送ったか、ほかのお知らせとまとまっています）";
+    if(r.cancelled) return "🔕 送る予定だったお知らせを取り消しました";
+    return "🔕 このメッセージの分を外しました（ほかの "+r.remaining+"件のお知らせは "+r.label+" に送ります）";
+  }
+  async function cancelNotifyOnly(id){
+    var m = state.messages.find(function(x){ return x.id===id; });
+    if(!m) return;
+    if(!confirm("このメッセージの、送る予定のスマホへのお知らせ（LINE・通知）を取り消しますか？\nメッセージはおうちノートに残ります。")) return;
+    var r = await cancelMessageNotify(m);
+    if(r.ok && r.found){ m.notifyCancelledAt = nowIso(); delete m.lineQueuedAt; saveDoc("messages", m.id, m); renderMessages(); }
+    toast(cancelResultText(r), 8000);
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest && e.target.closest("[data-msgnocancel]");
+    if(b){ e.preventDefault(); cancelNotifyOnly(b.dataset.msgnocancel); }
+  });
   async function deleteMessage(id){
     var m = state.messages.find(function(x){ return x.id===id; });
     if(!m || m.fromCustomer || m.deletedAt) return;
     var head = String(m.content||"").replace(/\s+/g," ").slice(0,40) || ((m.files&&m.files.length) ? "写真・資料"+m.files.length+"件" : "");
-    var note = (m.lineNotifiedAt || m.pushNotifiedAt) ? "\n\n※ スマホへのお知らせ（LINE・通知）はもう届いているため、取り消せません。" : (m.lineQueuedAt ? "\n\n※ 送る予定のスマホへのお知らせは止まりません（ノートを開いてもメッセージは出ません）。" : "");
+    var queued = m.lineQueuedAt && !m.notifyCancelledAt && Date.parse(m.lineQueuedAt) > Date.now() - 5*60*1000;
+    var note = (m.lineNotifiedAt || m.pushNotifiedAt) ? "\n\n※ スマホへのお知らせ（LINE・通知）はもう届いているため、取り消せません。" : (queued ? "\n\n送る予定のスマホへのお知らせ（"+fmtTs(m.lineQueuedAt)+"ごろ）も取り消します。" : "");
     if(!confirm("このメッセージを削除しますか？\n「"+head+"」\n\nおうちノート・お打合せの記録ページからも消えます（ゴミ箱から戻せます）。"+note)) return;
+    var cr = null;
+    if(queued){ cr = await cancelMessageNotify(m); if(cr.ok && cr.found){ m.notifyCancelledAt = nowIso(); delete m.lineQueuedAt; } }
     await softDelete("messages", "messages", id, "メッセージ");
-    toast("🗑 メッセージを削除しました（ゴミ箱から戻せます）");
+    toast("🗑 メッセージを削除しました（ゴミ箱から戻せます）"+(cr ? "\n"+cancelResultText(cr) : ""), cr ? 8000 : 4000);
   }
   document.addEventListener("click", function(e){
     var b = e.target.closest && e.target.closest("[data-msgdel]");
@@ -10677,7 +10707,7 @@
     if(okMsg===false){ toast("⚠ メッセージを保存できませんでした"); return; }
     if(lineOn){
       try{
-        var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }, notifyTimingBody(tmMsg))) });
+        var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", msgId: m.id, text: msgNotifyText(m), by: state.currentUser||"" }, notifyTimingBody(tmMsg))) });
         var lj = await lres.json().catch(function(){ return {}; });
         if(lineCb) lineCb.checked = false;
         if(lres.ok && lj.ok){
@@ -17804,7 +17834,7 @@
       var rec = { by: state.currentUser||"", at: m.createdAt, text: text, msgId: m.id, line: false };
       if(lineOn){
         try{
-          var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }, notifyTimingBody(tmR))) });
+          var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", msgId: m.id, text: msgNotifyText(m), by: state.currentUser||"" }, notifyTimingBody(tmR))) });
           var lj = await lres.json().catch(function(){ return {}; });
           if(lres.ok && lj.ok){ if(lj.queued){ m.lineQueuedAt = lj.sendAt; rec.lineQueued = lj.sendAtLabel||""; } else m.lineNotifiedAt = nowIso(); rec.line = true; saveDoc("messages", m.id, m); }
           else toast("返信は送りましたが、LINEのお知らせは送れませんでした");

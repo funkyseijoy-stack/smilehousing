@@ -78,12 +78,13 @@ export async function activePushIds(projectId: string) {
 }
 // 何が更新されたか（スマホの通知の文に使う。LINEはプロラインの決まった文面なので使わない）
 // item = {kind:"message"|"photo"|"comment"|"manual", text?, count?, at}
-export type NotifyItem = { kind: string; text?: string; count?: number; at?: string };
+export type NotifyItem = { kind: string; text?: string; count?: number; at?: string; msgId?: string };
 export function makeItem(body: any): NotifyItem {
   const kind = String((body && body.kind) || "manual");
   const text = String((body && body.text) || "").replace(/\s+/g, " ").trim().slice(0, 300);
   const count = Math.max(0, Math.min(99, parseInt((body && body.count) as any, 10) || 0));
-  return { kind, text, count, at: new Date().toISOString() };
+  const msgId = String((body && body.msgId) || "").slice(0, 80);
+  return msgId ? { kind, text, count, at: new Date().toISOString(), msgId } : { kind, text, count, at: new Date().toISOString() };
 }
 function cut(t: string, n: number) { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; }
 // page＝お客様の端末のページ（note＝おうちノート／kiroku＝お打合せの記録ページ）
@@ -257,4 +258,26 @@ export async function flushLineQueue() {
     sentCount += (r.sent || r.pushSent) ? 1 : 0;
   }
   return { sent: sentCount };
+}
+
+// 送る予定のお知らせから、消したメッセージの分を外す（2026年12月18日〜）。
+// msgId が同じもの（無い以前の分は、メッセージの文が同じもの）を外し、予定に何も残らなければ予定ごと取り消す。
+export async function cancelQueuedMessage(projectId: string, msgId: string, text: string) {
+  const q = getStore("lineQueue");
+  const cur: any = await q.get(projectId, { type: "json", consistency: "strong" } as any);
+  if (!cur || !cur.pending || !cur.pending.sendAt) return { found: false, cancelled: false, remaining: 0 };
+  const items: NotifyItem[] = cur.pending.items || [];
+  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const keep = items.filter((x) => !((msgId && x.msgId === msgId) || (!x.msgId && x.kind === "message" && t && x.text === t)));
+  const found = keep.length !== items.length;
+  if (!found) return { found: false, cancelled: false, remaining: items.length, sendAt: cur.pending.sendAt };
+  if (!keep.length) {
+    delete cur.pending;
+    await q.setJSON(projectId, cur);
+    return { found: true, cancelled: true, remaining: 0 };
+  }
+  cur.pending.items = keep;
+  cur.pending.kinds = Array.from(new Set(keep.map((x) => x.kind || "manual")));
+  await q.setJSON(projectId, cur);
+  return { found: true, cancelled: false, remaining: keep.length, sendAt: cur.pending.sendAt };
 }
