@@ -4880,11 +4880,46 @@
   var lineNotifying = false;
   // LINEのお知らせの結果の言い方（夜20時〜朝10時は朝10時に1回、昼は同じお客様へ30分に1回まで。サーバーの netlify/lib/line-queue.mts）
   function lineResultText(d){
+    if(d && d.queued && d.fixed) return "🕒 お知らせ（LINE・通知）は "+(d.sendAtLabel||"あとで")+" に送ります";
     if(d && d.queued) return "📣 お知らせ（LINE・通知）は "+(d.sendAtLabel||"あとで")+" にまとめて送ります（同じお客様へは1回にまとめます）";
     var who = (d && d.pushTo && d.pushTo.length ? "🔔通知："+d.pushTo.join("、") : "") + (d && d.lineTo && d.lineTo.length ? (d.pushTo && d.pushTo.length ? "／" : "")+"📱LINE："+d.lineTo.join("、") : "");
     if(d && d.pushSent && !d.sent) return "🔔 通知でお知らせしました" + (who ? "（"+who+"）" : "");
     if(d && d.pushSent) return "📣 LINEと通知でお知らせしました" + (who ? "（"+who+"）" : "");
     return "📱 LINEでお知らせしました" + (who ? "（"+who+"）" : "");
+  }
+  // お客様へのお知らせ（LINE・スマホの通知）を「今すぐ／時間を決めて」送るかを選ぶ（2026年12月18日〜）。
+  // 戻り値：{timing:"now"}／{timing:"at", sendAt:ISO}／null（やめる）。サーバーは netlify/lib/line-queue.mts の requestLineNotify。
+  function notifyTimingBody(tm){ return tm ? (tm.timing==="at" ? { timing:"at", sendAt: tm.sendAt } : { timing:"now" }) : {}; }
+  function askSendTiming(sub){
+    return new Promise(function(resolve){
+      var d = new Date(Date.now() + 60*60*1000); d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+      var pad = function(n){ return String(n).padStart(2,"0"); };
+      var local = function(x){ return x.getFullYear()+"-"+pad(x.getMonth()+1)+"-"+pad(x.getDate())+"T"+pad(x.getHours())+":"+pad(x.getMinutes()); };
+      var ov = document.createElement("div");
+      ov.className = "taskform-modal"; ov.style.zIndex = "300"; ov.style.alignItems = "center";
+      ov.innerHTML = '<div class="taskform-card" style="max-width:440px; width:100%;"><h3 style="margin:0 0 6px;">📣 お客様へのお知らせはいつ送りますか？</h3>'+
+        (sub ? '<div class="muted" style="font-size:.85rem; margin-block-end:8px;">'+escapeHtml(sub)+'</div>' : '')+
+        '<button type="button" class="btn" data-tnow style="width:100%; margin-block-end:10px;">⚡ 今すぐ送る</button>'+
+        '<div style="border:1px solid var(--border); border-radius:10px; padding:10px;">'+
+        '<div style="font-weight:700; margin-block-end:6px;">🕒 時間を決めて送る</div>'+
+        '<input type="datetime-local" data-tat value="'+local(d)+'" min="'+local(new Date())+'" style="width:100%; box-sizing:border-box; font-size:16px;">'+
+        '<button type="button" class="btn secondary" data-tatok style="width:100%; margin-block-start:8px;">この時間に送る</button></div>'+
+        '<div class="muted" style="font-size:.85rem; margin-block-start:8px;">メッセージ自体は、どちらでもすぐおうちノートに出ます。選ぶのはスマホへのお知らせ（LINE・通知）の時間です。</div>'+
+        '<div class="row" style="margin-block-start:10px;"><button type="button" class="btn secondary" data-tcancel>やめる</button></div></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener("click", function(e){
+        if(e.target.closest("[data-tcancel]") || e.target===ov){ ov.remove(); resolve(null); return; }
+        if(e.target.closest("[data-tnow]")){ ov.remove(); resolve({ timing:"now" }); return; }
+        if(e.target.closest("[data-tatok]")){
+          var v = ov.querySelector("[data-tat]").value;
+          var t = v ? new Date(v) : null;
+          if(!t || isNaN(t.getTime())){ toast("送る日時を選んでください"); return; }
+          if(t.getTime() < Date.now() - 60*1000){ toast("過ぎた時間は選べません"); return; }
+          if(t.getTime() > Date.now() + 30*24*60*60*1000){ toast("30日以内の日時を選んでください"); return; }
+          ov.remove(); resolve({ timing:"at", sendAt: t.toISOString() });
+        }
+      });
+    });
   }
   // 「おうちノートが更新されました」を誰に送るか選ぶ。戻り値：[]＝全員／[uid]＝その人だけ／null＝やめる
   function notifyRowHow(p, r){
@@ -4915,10 +4950,12 @@
     // 送る相手を選ぶ（全員／〇〇さんだけ）。送る人が1人以下なら従来どおりの確認だけ
     var only = await askNotifyTargets(proj, who);
     if(only===null) return;
+    var tm = await askSendTiming("「おうちノートが更新されました。」（"+who+"）");
+    if(!tm) return;
     lineNotifying = true;
     var btn = document.getElementById("btnLineNotify"); if(btn) btn.disabled = true;
     try{
-      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: proj.id, by: state.currentUser||"", only: only }) });
+      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: proj.id, by: state.currentUser||"", only: only }, notifyTimingBody(tm))) });
       var data = {}; try{ data = await res.json(); }catch(e){}
       if(res.ok && data.ok && data.failed && data.failed.length){
         var fn = data.failed.map(function(u){ var r = recips.find(function(x){ return x.uid===u; }); return (r && r.name) || u; }).join("、");
@@ -10513,14 +10550,14 @@
   }
   // from:"hear" はヒアリングタブの送信欄（メールのお知らせは「メッセージ」タブだけ）
   // スマホの通知を登録しているお客様へ、メッセージを通知だけで知らせる（LINEは送らない。夜・30分のまとめはLINEと同じ）
-  async function pushOnlyNotify(m){
+  async function pushOnlyNotify(m, tm){
     try{
       var p = projectById(m.projectId);
       if(!p || !activePushOf(p).length) return false;
-      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"", pushOnly:true }) });
+      var res = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"", pushOnly:true }, notifyTimingBody(tm))) });
       var j = await res.json().catch(function(){ return {}; });
       if(res.ok && j.ok){
-        if(j.queued){ m.lineQueuedAt = j.sendAt; toast("🔔 スマホの通知は "+(j.sendAtLabel||"あとで")+" にまとめて送ります", 6000); }
+        if(j.queued){ m.lineQueuedAt = j.sendAt; toast("🔔 スマホの通知は "+(j.sendAtLabel||"あとで")+(j.fixed?" に送ります":" にまとめて送ります"), 6000); }
         else { m.pushNotifiedAt = nowIso(); toast("🔔 スマホの通知でお知らせしました", 5000); }
         saveDoc("messages", m.id, m);
         renderMessages();
@@ -10604,12 +10641,24 @@
     var notifyOn = !hear && !!(document.getElementById("messageNotify") && document.getElementById("messageNotify").checked && !document.getElementById("messageNotify").disabled);
     var lineCb = document.getElementById(hear ? "hearMsgLine" : "messageLine");
     var lineOn = !!(lineCb && lineCb.checked && !lineCb.disabled && (document.getElementById(hear ? "hearMsgLineWrap" : "messageLineWrap").dataset.pid||"") === m.projectId);
+    // スマホへのお知らせ（LINE・通知）を送るときは、今すぐか時間を決めるかを選ぶ。やめたらメッセージも送らない
+    var tmMsg = null;
+    var pTm = projectById(m.projectId);
+    if(lineOn || (pTm && activePushOf(pTm).length)){
+      tmMsg = await askSendTiming(lineOn ? "LINE・スマホの通知（"+notifyWhoText(pTm)+"）" : "スマホの通知（"+notifyWhoText(pTm)+"）");
+      if(!tmMsg){
+        state.messages = state.messages.filter(function(x){ return x!==m; });
+        input.value = content;
+        if(files.length) toast("やめました（選んだ写真・PDFは、もう一度選んでください）"); 
+        return;
+      }
+    }
     render();
     var okMsg = await saveDoc("messages", m.id, m);
     if(okMsg===false){ toast("⚠ メッセージを保存できませんでした"); return; }
     if(lineOn){
       try{
-        var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }) });
+        var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }, notifyTimingBody(tmMsg))) });
         var lj = await lres.json().catch(function(){ return {}; });
         if(lineCb) lineCb.checked = false;
         if(lres.ok && lj.ok){
@@ -10622,7 +10671,7 @@
       }catch(e){ toast("メッセージは保存しましたが、LINEのお知らせは送れませんでした"); }
     } else {
       // 「知らせる」にチェックが無くても、通知を登録したお客様のスマホには毎回お知らせする（LINEは送らない）
-      pushOnlyNotify(m);
+      pushOnlyNotify(m, tmMsg);
     }
     if(okMsg!==false && notifyOn){
       try{
@@ -17721,6 +17770,11 @@
       var text = ta.value.trim();
       if(!text){ toast("返信を入力してください"); ta.focus(); return; }
       var lineOn = canLine && ov.querySelector("[data-crline]").checked;
+      var tmR = null;
+      if(lineOn || (proj && activePushOf(proj).length)){
+        tmR = await askSendTiming((lineOn ? "LINE・スマホの通知" : "スマホの通知")+"（"+notifyWhoText(proj)+"）");
+        if(!tmR) return;
+      }
       busy = true;
       var m = { id:uid("msg"), projectId: t.projectId, content:text, sender: state.currentUser||"", createdAt: nowIso(), replyTo: src.messageId||"", fromTaskId: t.id };
       state.messages.push(m);
@@ -17730,13 +17784,13 @@
       var rec = { by: state.currentUser||"", at: m.createdAt, text: text, msgId: m.id, line: false };
       if(lineOn){
         try{
-          var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }) });
+          var lres = await fetch('/api/note-line-notify', { method:'POST', headers:{'Content-Type':'application/json','X-Staff-Token': getStaffToken()}, body: JSON.stringify(Object.assign({ projectId: m.projectId, kind:"message", text: msgNotifyText(m), by: state.currentUser||"" }, notifyTimingBody(tmR))) });
           var lj = await lres.json().catch(function(){ return {}; });
           if(lres.ok && lj.ok){ if(lj.queued){ m.lineQueuedAt = lj.sendAt; rec.lineQueued = lj.sendAtLabel||""; } else m.lineNotifiedAt = nowIso(); rec.line = true; saveDoc("messages", m.id, m); }
           else toast("返信は送りましたが、LINEのお知らせは送れませんでした");
         }catch(err){ toast("返信は送りましたが、LINEのお知らせは送れませんでした"); }
       } else if(ok!==false){
-        pushOnlyNotify(m);
+        pushOnlyNotify(m, tmR);
       }
       t.custReplies = (t.custReplies||[]).concat([rec]);
       var movedToDoing = false, selfAssigned = false;
@@ -17745,7 +17799,7 @@
       if(isCustomerTask(t) && !t.assignee && state.currentUser && isStaffName(state.currentUser)){ t.assignee = state.currentUser; selfAssigned = true; }
       t.updatedAt = nowIso();
       await saveDoc("tasks", t.id, t);
-      toast("💬 お客様に返信しました"+(rec.line?(rec.lineQueued?"（📱LINEは"+rec.lineQueued+"にまとめて送ります）":"（📱LINEでもお知らせしました）"):"")+(movedToDoing?"・進捗を「対応中」にしました":"")+(selfAssigned?"・担当を"+state.currentUser+"さんにしました":""));
+      toast("💬 お客様に返信しました"+(rec.line?(rec.lineQueued?"（📱LINEは"+rec.lineQueued+"に送ります）":"（📱LINEでもお知らせしました）"):"")+(movedToDoing?"・進捗を「対応中」にしました":"")+(selfAssigned?"・担当を"+state.currentUser+"さんにしました":""));
       logActivity("タスクからお客様に返信しました（"+((proj&&proj.customer)||(proj&&proj.name)||"")+"）");
       render();
       if(typeof onSent==="function") onSent();

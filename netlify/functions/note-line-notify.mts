@@ -18,6 +18,7 @@ import { requestLineNotify, recipientsOf, jstLabel, activePushIds, projectForSen
 // - スマホの通知の文（2026年11月〜）：body の text（メッセージの本文・ひとこと）・count（写真の枚数）から、何が更新されたかを出す
 //   （line-queue.mts の pushPayload。まとめて送るときは全部をまとめた文）。LINEの文面は変わらない。
 // - only（2026年11月27日〜）：送る人の行のプロラインIDの配列。その人だけに送る（LINEか、その行で選んだ通知の端末）。
+// - timing（2026年12月18日〜）："now"＝今すぐ（夜・30分のまとめを使わない）／"at"＋sendAt（ISO）＝その時刻に送る。無ければ自動のまとめ。
 // 認証は他の機能と同じ合言葉（X-Staff-Token）。
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -72,8 +73,17 @@ export default async (req: Request, context: Context) => {
     only = body.only.map((u: any) => String(u || "").trim()).filter((u: string) => allUids.includes(u));
     if (!only.length) return json({ ok: false, error: "no_uid" }, 400);
   }
-  const r: any = await requestLineNotify({ projectId, kind: String(body.kind || "manual"), by: String(body.by || ""), beacon, item: makeItem(body), only, pushOnly });
-  if (r.queued) return json({ ok: true, queued: true, sendAt: r.sendAt, sendAtLabel: jstLabel(Date.parse(r.sendAt)), push: act.size, line: uids.length });
+  // timing：スタッフが選んだ送る時（"now"＝今すぐ／"at"＝sendAt の時刻）。無ければ自動のまとめ
+  let timing = "";
+  let at = 0;
+  if (body.timing === "now") timing = "now";
+  else if (body.timing === "at") {
+    at = Date.parse(String(body.sendAt || ""));
+    if (!at || at < Date.now() - 60 * 1000 || at > Date.now() + 31 * 24 * 60 * 60 * 1000) return json({ ok: false, error: "bad_time" }, 400);
+    if (at <= Date.now()) timing = "now"; else timing = "at";
+  }
+  const r: any = await requestLineNotify({ projectId, kind: String(body.kind || "manual"), by: String(body.by || ""), beacon, item: makeItem(body), only, pushOnly, timing, at });
+  if (r.queued) return json({ ok: true, queued: true, fixed: !!r.fixed, sendAt: r.sendAt, sendAtLabel: jstLabel(Date.parse(r.sendAt)), push: act.size, line: uids.length });
   if (!r.sent && !r.pushSent) return json({ ok: false, error: act.size ? "push_failed" : "proline_failed", failed: r.failed }, 502);
   return json({ ok: true, sent: r.sent, failed: r.failed, pushSent: r.pushSent, pushTotal: r.pushTotal, lineTo: r.lineTo || [], pushTo: r.pushTo || [] });
 };

@@ -35,8 +35,10 @@ export function jstLabel(ms: number) {
   const d = new Date(ms + JST);
   const now = new Date(Date.now() + JST);
   const sameDay = d.getUTCDate() === now.getUTCDate() && d.getUTCMonth() === now.getUTCMonth();
+  const tm = new Date(Date.now() + JST + 24 * 60 * 60 * 1000);
+  const tomorrow = d.getUTCDate() === tm.getUTCDate() && d.getUTCMonth() === tm.getUTCMonth();
   const hm = d.getUTCHours() + ":" + String(d.getUTCMinutes()).padStart(2, "0");
-  return (sameDay ? "" : "明日") + hm;
+  return (sameDay ? "" : tomorrow ? "明日" : (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + " ") + hm;
 }
 
 // LINEを送る人。activePush（届く端末のIDの集合）を渡すと、プッシュ通知で届く人（行の pushSub が届く端末）は外す
@@ -169,7 +171,9 @@ export async function sendBeacon(beacon: string, uids: string[]) {
 }
 
 // 頼まれたときに呼ぶ。すぐ送るか、まとめて送る予定に入れるかを決める。
-export async function requestLineNotify(opts: { projectId: string; kind: string; by: string; beacon: string | null; uids?: string[]; item?: NotifyItem; only?: string[] | null; pushOnly?: boolean }) {
+// timing（2026年12月18日〜）：スタッフが送るときに選ぶ。"now"＝夜・30分の決まりに関係なく今すぐ（待っていた分も一緒に送る）／
+// "at"＝at（UTCミリ秒）に送る（待っていた分も一緒にその時刻へ。夜でも朝へずらさない＝pending.fixed）。無いときは従来の自動のまとめ。
+export async function requestLineNotify(opts: { projectId: string; kind: string; by: string; beacon: string | null; uids?: string[]; item?: NotifyItem; only?: string[] | null; pushOnly?: boolean; timing?: string; at?: number }) {
   const q = getStore("lineQueue");
   const now = Date.now();
   const cur: any = (await q.get(opts.projectId, { type: "json", consistency: "strong" } as any)) || { projectId: opts.projectId };
@@ -185,9 +189,17 @@ export async function requestLineNotify(opts: { projectId: string; kind: string;
     if (opts.item) p.items = [...(p.items || []), opts.item].slice(-20);
     return p;
   };
+  if (opts.timing === "at" && opts.at) {
+    if (cur.pending && cur.pending.sendAt) cur.pending = merge(cur.pending);
+    else cur.pending = merge({ firstAt: new Date(now).toISOString() }, true);
+    cur.pending.sendAt = new Date(opts.at).toISOString();
+    cur.pending.fixed = true;
+    await q.setJSON(opts.projectId, cur);
+    return { queued: true, sendAt: cur.pending.sendAt, fixed: true };
+  }
   // デモの案件（練習用）は試しやすいよう、夜・30分の間隔に関係なくいつもすぐ送る（たまっていた予定も消す）
   const proj: any = await getStore("staffData").get(`projects/${opts.projectId}`, { type: "json", consistency: "strong" } as any);
-  if (isDemoProject(proj)) {
+  if (isDemoProject(proj) || opts.timing === "now") {
     const pendOnly = cur.pending ? (cur.pending.only && only ? Array.from(new Set([...cur.pending.only, ...only])) : null) : only;
     const pendPushOnly = !!opts.pushOnly && !(cur.pending && !cur.pending.pushOnly);
     const r = await deliverNow(opts.projectId, opts.beacon, [...((cur.pending && cur.pending.items) || []), ...(opts.item ? [opts.item] : [])], pendOnly, pendPushOnly);
@@ -195,7 +207,7 @@ export async function requestLineNotify(opts: { projectId: string; kind: string;
     cur.lastSentAt = new Date(now).toISOString();
     cur.lastSentBy = opts.by || "";
     await q.setJSON(opts.projectId, cur);
-    return { queued: false, demo: true, ...r };
+    return { queued: false, demo: isDemoProject(proj), now: opts.timing === "now", ...r };
   }
   if (cur.pending && cur.pending.sendAt) {
     cur.pending = merge(cur.pending);
@@ -235,7 +247,7 @@ export async function flushLineQueue() {
     if (!cur || !cur.pending || !cur.pending.sendAt) continue;
     if (Date.parse(cur.pending.sendAt) > now) continue;
     // 昼に予約した分でも、送る時刻が夜（20時以降）にずれ込んだら、翌朝10時へ回す
-    if (isNight(now)) { cur.pending.sendAt = new Date(nextMorning(now)).toISOString(); await q.setJSON(b.key, cur); continue; }
+    if (isNight(now) && !cur.pending.fixed) { cur.pending.sendAt = new Date(nextMorning(now)).toISOString(); await q.setJSON(b.key, cur); continue; }
     const r = await deliverNow(b.key, beacon, cur.pending.items || [], cur.pending.only || null, !!cur.pending.pushOnly);
     cur.lastSentAt = new Date(now).toISOString();
     cur.lastSentBy = (cur.pending.by || []).join("、");
