@@ -1300,6 +1300,11 @@
   .notegroup[open] > summary::after{ content:"▾"; }
   .notegroup .ngcount{ font-weight:400; color:var(--muted); font-size:.85rem; }
   .notegroup .ngbody{ padding:0 10px 10px; }
+  /* メッセージの入力欄：横幅いっぱい・書いた分だけ伸びる。16px未満だとiPhoneが画面を拡大するので小さくしないこと */
+  textarea.msginput{ display:block; box-sizing:border-box; width:100%; font-size:max(16px, 1rem); line-height:1.6; padding:10px 12px; resize:none; max-height:40vh; overflow-y:auto; }
+  .msgbtns{ display:flex; gap:8px; margin-block-start:8px; justify-content:flex-end; }
+  .msgbtns .btn{ min-height:44px; }
+  @media (max-width:760px){ .msgbtns .btn{ flex:1 1 0; } }
   .msgpend{ display:flex; flex-wrap:wrap; gap:6px; margin-block-start:8px; }
   .msgpend .mpf{ display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line, #ddd); border-radius:999px; padding:4px 6px 4px 10px; font-size:.85rem; background:#fff; max-width:100%; }
   .msgpend .mpf span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:16em; }
@@ -1582,10 +1587,10 @@
         <div class="card" id="hearMsgCard">
           <h3 style="margin:0 0 6px;">💬 お客様とのメッセージ</h3>
           <p class="muted help" style="margin:0 0 10px; font-size:.85rem;">おうちノートの「メッセージ」と同じやりとりです（案件の「メッセージ」タブにも同じものが出ます）。お客様はおうちノートか、お打合せの記録ページから送れます。下のチェックを入れて送信すると、プロラインIDを登録したお客様のLINEに「おうちノートが更新されました」のお知らせも送れます。</p>
-          <div class="row">
-            <input type="text" id="hearMsgInput" placeholder="メッセージを入力" style="flex:1;">
-            <button class="btn small secondary" type="button" data-msgfilebtn="hear" title="写真・PDFを付ける">📎 写真・PDF</button>
-            <button class="btn small" id="btnHearMsgSend">送信</button>
+          <textarea id="hearMsgInput" class="msginput" rows="3" placeholder="メッセージを入力" aria-label="メッセージを入力"></textarea>
+          <div class="msgbtns">
+            <button class="btn secondary" type="button" data-msgfilebtn="hear" title="写真・PDFを付ける">📎 写真・PDF</button>
+            <button class="btn" type="button" id="btnHearMsgSend">送信</button>
           </div>
           <input type="file" id="hearMsgFile" data-msgfile="hear" accept="image/*,application/pdf,.pdf" multiple hidden>
           <div class="msgpend" id="hearMsgPend" hidden></div>
@@ -1855,10 +1860,10 @@
         <div class="card">
           <h3>メッセージ</h3>
           <p class="muted help" style="margin:0 0 10px; font-size:.85rem;">ここに入れたメッセージは、お客様のおうちノートの「メッセージ」にも表示されます。お客様のプロラインIDを「おうちノート連携」タブの「LINEでお知らせ」に登録していれば、下のチェックを入れて送信したときだけ、お客様のLINEに「おうちノートが更新されました」のお知らせも送ります（送ったらチェックは外れます）。お知らせメールを登録しているお客様には、メールでも知らせられます。</p>
-          <div class="row">
-            <input type="text" id="messageInput" placeholder="メッセージを入力" style="flex:1;">
-            <button class="btn small secondary" type="button" data-msgfilebtn="msg" title="写真・PDFを付ける">📎 写真・PDF</button>
-            <button class="btn small" id="btnSendMessage">送信</button>
+          <textarea id="messageInput" class="msginput" rows="3" placeholder="メッセージを入力" aria-label="メッセージを入力"></textarea>
+          <div class="msgbtns">
+            <button class="btn secondary" type="button" data-msgfilebtn="msg" title="写真・PDFを付ける">📎 写真・PDF</button>
+            <button class="btn" type="button" id="btnSendMessage">送信</button>
           </div>
           <input type="file" id="messageFile" data-msgfile="msg" accept="image/*,application/pdf,.pdf" multiple hidden>
           <div class="msgpend" id="messagePend" hidden></div>
@@ -10654,6 +10659,11 @@
     var b = e.target.closest && e.target.closest("[data-msgdel]");
     if(b){ e.preventDefault(); deleteMessage(b.dataset.msgdel); }
   });
+  // メッセージの入力欄を、書いた分だけ縦に伸ばす（上限は .msginput の max-height。超えたら中でスクロール）
+  function fitMsgInput(el){
+    el.style.height = "";
+    if(el.scrollHeight > el.clientHeight) el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + "px";
+  }
   async function sendMessage(from){
     var hear = from === "hear";
     var input = document.getElementById(hear ? "hearMsgInput" : "messageInput");
@@ -10685,7 +10695,7 @@
     var m = { id:uid("msg"), projectId: pid0, content:content, sender: state.currentUser||"", createdAt: nowIso() };
     if(files.length) m.files = files;
     state.messages.push(m);
-    input.value = "";
+    input.value = ""; fitMsgInput(input);
     msgPending[pendKey] = []; renderMsgPending(pendKey);
     var notifyOn = !hear && !!(document.getElementById("messageNotify") && document.getElementById("messageNotify").checked && !document.getElementById("messageNotify").disabled);
     var lineCb = document.getElementById(hear ? "hearMsgLine" : "messageLine");
@@ -10697,7 +10707,7 @@
       tmMsg = await askSendTiming(lineOn ? "LINE・スマホの通知（"+notifyWhoText(pTm)+"）" : "スマホの通知（"+notifyWhoText(pTm)+"）");
       if(!tmMsg){
         state.messages = state.messages.filter(function(x){ return x!==m; });
-        input.value = content;
+        input.value = content; fitMsgInput(input);
         if(files.length) toast("やめました（選んだ写真・PDFは、もう一度選んでください）"); 
         return;
       }
@@ -22167,7 +22177,7 @@
     document.getElementById("btnHearMsgSend").addEventListener("click", function(){ sendMessage("hear"); });
     document.getElementById("btnStaffCommentSave").addEventListener("click", saveStaffComment);
     document.getElementById("staffCommentInput").addEventListener("input", function(e){ e.target.dataset.dirty = "1"; });
-    document.getElementById("hearMsgInput").addEventListener("keydown", function(e){ if(e.key==="Enter" && !e.isComposing){ e.preventDefault(); sendMessage("hear"); } });
+    ["messageInput","hearMsgInput"].forEach(function(id){ document.getElementById(id).addEventListener("input", function(e){ fitMsgInput(e.target); }); });
     document.getElementById("btnNewNoteIssue").addEventListener("click", issueNewNoteLink);
     document.getElementById("noteViewBox").addEventListener("click", function(e){ var b = e.target.closest("[data-noteview]"); if(b) setNoteView(b.dataset.noteview); });
     document.getElementById("btnNewNoteCopy").addEventListener("click", copyNewNoteLink);
