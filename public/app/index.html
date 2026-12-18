@@ -1217,6 +1217,17 @@
   .qtgbtn{ font:inherit; font-size:.85rem; font-weight:700; padding:3px 10px; border-radius:999px; border:1.5px solid var(--border); background:var(--surface); color:var(--muted); cursor:pointer; white-space:nowrap; }
   .qtgbtn:hover{ border-color:var(--accent); color:var(--accent); }
   .qtgbtn.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  .qtgbtn.qask.on{ background:#f2c230; border-color:#d1a010; color:#3d2d00; }
+  /* 🟡 お客様に決定をお願い中（反映済みの緑より優先） */
+  :root{ --ask-soft:#fff5cc; --ask-line:#dcae1c; }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --ask-soft:#3b3214; --ask-line:#c79f25; } }
+  :root[data-theme="dark"]{ --ask-soft:#3b3214; --ask-line:#c79f25; }
+  .noteitem.askw .nbox:not(.open):not(.markhl){ background:transparent; }
+  .recprev.askw{ background:var(--ask-soft); border-color:var(--ask-line); box-shadow:0 0 0 1px var(--ask-line) inset; }
+  .noteitem.reflected.askw{ background:var(--ask-soft); border-block-color:var(--ask-line); border-inline-end-color:var(--ask-line); }
+  .spectl-card.reflected.askw{ background:var(--ask-soft); border-block-color:var(--ask-line); border-inline-end-color:var(--ask-line); }
+  .kancard.reflected.askw{ background:var(--ask-soft); border-color:var(--ask-line); }
+  .reclegend{ display:flex; flex-wrap:wrap; gap:6px 14px; font-size:.85rem; margin-block:4px 8px; }
   .opspop-ov{ position:fixed; inset:0; z-index:200; background:rgba(20,16,12,.35); display:flex; align-items:center; justify-content:center; padding:12px; }
   .opspop-ov .opspop{ display:block; position:static; width:min(440px, 100%); max-height:80vh; }
   /* Gmailから取り込む画面（操作メニューの見た目＝ボタン幅100%を使わない専用の枠） */
@@ -2154,6 +2165,7 @@
             <p class="muted help" style="margin:0 0 8px; font-size:.85rem;">打合せ記録・写真・PDF・見積の書類・書き込んだ図面を、日付の新しい順に1列で並べています。部位のプルダウンで選ぶと、その部位だけに絞り込みます（並びは日付順のまま）。各カードの「⋯ 操作」から、反映・書き込み・タスク依頼・見積依頼・部位の変更ができます。</p>
             <div class="row recfilter" id="noteSpecFilterBar"></div>
             <div id="recPartBox" class="recpartbox" hidden></div>
+            <div class="reclegend"><span>🟢 おうちノートに反映中</span><span>🟡 お客様に決定をお願い中</span></div>
             <div class="notelist" id="meetingNoteList"></div>
             <div class="empty" id="meetingNoteEmpty" hidden>まだ記録がありません。</div>
           </div>
@@ -5406,7 +5418,7 @@
       else if(lastStaffR) stamps.push('<div class="kc-ordstamp rpl" title="お客様へ返信済み">返信<br>済<small>'+escapeHtml(mdOf(lastStaffR))+'</small></div>');
     }
     if(t.ordered) stamps.push('<div class="kc-ordstamp" title="発注済み（'+escapeHtml((t.ordered.by||"")+" "+ordMd)+'）">発注済<small>'+escapeHtml(ordMd)+'</small></div>');
-    return '<div class="kancard'+(t.reflected?" reflected":"")+(stamps.length?" ordered st"+Math.min(stamps.length,3):"")+(exp?" exp":"")+(state.taskFlash && state.taskFlash.id===t.id ? " kc-flash":"")+'" data-taskid="'+t.id+'">'+
+    return '<div class="kancard'+(t.reflected?" reflected":"")+(askWaiting("t", t)?" askw":"")+(stamps.length?" ordered st"+Math.min(stamps.length,3):"")+(exp?" exp":"")+(state.taskFlash && state.taskFlash.id===t.id ? " kc-flash":"")+'" data-taskid="'+t.id+'">'+
       (stamps.length ? '<div class="kc-stamps">'+stamps.join("")+'</div>' : '')+
       '<div class="kc-row"><div class="kc-main">'+
         custFromHtml(t)+
@@ -9183,7 +9195,7 @@
         var d = (state.noteDecisions||[]).find(function(x){ return x.cardKey===key && !x.deletedAt; });
         st = d && d.status==="決定" ? '<span class="pill" style="background:#c0392b; color:#fff;">🔴 お客様が決定（'+escapeHtml((d.decidedAt||"").slice(5,10).replace("-","/"))+'）</span>'
           : d && d.status==="仮決定" ? '<span class="pill">お客様：仮決定</span>'
-          : '<span class="pill" style="background:#fdecea; color:#b3261e;">🔘 決定待ち'+(n.reflected?'':'（未反映）')+'</span>';
+          : '<span class="pill" style="background:#ffe48a; color:#5c4300;">🟡 決定待ち'+(n.reflected?'':'（未反映）')+'</span>';
       }
       var mk = l.m==="d"?"✅ ":l.m==="o"?"💭 ":"";
       return '<div class="nlx"><button type="button" class="btn ghost small nlxops" data-nlxops="'+n.id+'|'+l.__i+'" title="この行の操作">⋮ 操作</button><div class="nlxt">'+mk+escapeHtml(t)+'</div><div class="nlxs">'+st+(l.p&&l.p.scope?partChipHtml(l.p):'')+'</div>'+
@@ -9315,7 +9327,7 @@
     var d = (state.noteDecisions||[]).find(function(x){ return x.cardKey==="n:"+n.id && !x.deletedAt; });
     if(d && d.status==="決定") return '<span class="pill" style="background:#c0392b; color:#fff;">🔴 お客様が決定</span>';
     if(d && d.status==="仮決定") return '<span class="pill">お客様：仮決定</span>';
-    if(n.askDecision===true) return '<span class="pill" style="background:#fdecea; color:#b3261e;">🔘 決定待ち'+(n.reflected?'':'（未反映）')+'</span>';
+    if(n.askDecision===true) return '<span class="pill" style="background:#ffe48a; color:#5c4300;">🟡 決定待ち'+(n.reflected?'':'（未反映）')+'</span>';
     return "";
   }
   function noteCheckItems(n){
@@ -9888,9 +9900,9 @@
     } else {
       text = String(doc.customerNote||doc.memo||doc.staffMemo||"").trim();
     }
-    // 印は文字の札にせず、小さな絵だけ（🏠＝おうちノートに出ている／🔘＝お客様に決定の確認中）
+    // 印は文字の札にせず、小さな絵だけ（🏠＝おうちノートに出ている／🟡＝お客様に決定をお願い中）
     var icons = (doc.reflected ? '<span class="rp-ic" title="おうちノートに出ています">🏠</span>' : '')+
-      (doc.askDecision ? '<span class="rp-ic" title="お客様に決定の確認中">🔘</span>' : '');
+      (askWaiting(k, doc) ? '<span class="rp-ic" title="お客様に決定をお願い中">🟡</span>' : '');
     var ck = k==="n" ? "n:"+doc.id : k==="sp" ? ((doc.source && doc.source.taskId) ? "t:"+doc.source.taskId : "s:"+doc.id) : "a:"+doc.id;
     var dc = (state.noteDecisions||[]).find(function(x){ return x && !x.deletedAt && x.projectId===doc.projectId && x.cardKey===ck && x.status==="決定"; });
     var od = orderedOf(doc);
@@ -9913,7 +9925,7 @@
         (stamps ? '<span class="rp-stamps'+(stN>2?' many':'')+'">'+stamps+'</span>' : '')+'</div>';
     }
     var who = doc.author || doc.createdBy || doc.by || doc.receivedBy || "";
-    return '<div class="recprev'+((doc.reflected && (k!=="att" || quoteSharable(doc)))?' on':'')+(stamps && !vis ? ' hasst' : '')+'">'+
+    return '<div class="recprev'+((doc.reflected && (k!=="att" || quoteSharable(doc)))?' on':'')+(askWaiting(k, doc)?' askw':'')+(stamps && !vis ? ' hasst' : '')+'">'+
       (stamps && !vis ? '<span class="rp-stamps'+(stN>2?' many':'')+'">'+stamps+'</span>' : '')+
       '<div class="rp-top"><span class="rp-date">'+escapeHtml(d ? d.replace(/-/g,".") : "日付不明")+'</span><span class="rp-kind">'+escapeHtml(kind)+'</span>'+icons+
         (k!=="plan" ? '<button type="button" class="rp-ops" data-rpops="1" title="操作">⋮</button>' : '')+'</div>'+
@@ -9923,6 +9935,21 @@
       (text ? '<div class="rp-text">'+escapeHtml(text)+'</div>' : '')+
       ((pt || who) ? '<div class="rp-foot">'+escapeHtml([pt, who ? "記入："+who : ""].filter(Boolean).join("　"))+'</div>' : '')+
       '</div>';
+  }
+  // お客様に決定をお願いしていて、まだ決まっていないカード（黄色）。決まる・お願いをやめると緑に戻る。未反映のものは対象外
+  function askWaiting(k, doc){
+    if(!doc || !doc.reflected || (k==="att" && !quoteSharable(doc))) return false;
+    var decided = function(key){ return (state.noteDecisions||[]).some(function(x){ return x && !x.deletedAt && x.projectId===doc.projectId && x.cardKey===key && x.status==="決定"; }); };
+    if(k==="n"){
+      if(doc.askDecision===true && !decided("n:"+doc.id)) return true;
+      return (doc.noteLines||[]).some(function(l){ return l && l.ask && l.m!=="c" && String(l.t||"").trim() && !decided("l:"+doc.id+"_"+lineHash(String(l.t).trim())); });
+    }
+    if(k==="t") return doc.askDecision===true && !decided("t:"+doc.id);
+    if(k==="sp" && doc.source && doc.source.taskId){
+      var tk = state.tasks.find(function(t){ return t.id===doc.source.taskId; });
+      return !!(tk ? tk.askDecision : doc.askDecision) && !decided("t:"+doc.source.taskId);
+    }
+    return doc.askDecision===true && !decided((k==="att"?"a:":"s:")+doc.id);
   }
   function orderedOf(x){
     if(!x || !x.id) return null;
@@ -10020,7 +10047,7 @@
     var partialCardOf = function(n){
       var ls = noteLinePartsMatch(n, filter);
       var grp = function(m, label, cls){ var t = ls.filter(function(l){ return (l.m||"")===m; }).map(function(l){ return l.t; }); return t.length ? '<div class="nbox '+cls+'"><div class="nboxlabel">'+label+'</div><div class="ntext">'+escapeHtml(t.join("\n"))+'</div></div>' : ""; };
-      return '<div class="noteitem partial'+(n.reflected?" reflected":"")+'">'+
+      return '<div class="noteitem partial'+(n.reflected?" reflected":"")+(askWaiting("n", n)?" askw":"")+'">'+
         '<div class="nhead"><span class="ndate">'+escapeHtml(n.date || fmtTs(n.createdAt))+' ・ '+escapeHtml(n.author||"")+'</span>'+
         (n.reflected ? '<span class="pill reflect small on">✓反映済み</span>' : '')+
         '<span class="pill tag small">打合せ記録の一部</span>'+(n.title ? '<span class="ntitle">'+escapeHtml(n.title)+'</span>' : '')+
@@ -10056,7 +10083,7 @@
         if(t.type==="estimate") return '<span class="nsentbadge" data-goest="'+escapeHtml(n.projectId+"|"+((sent.estimate&&sent.estimate.ref)||""))+'" title="押すと追加見積りの欄へ移動します">✓ '+t.badge+' ›</span>';
         return '<span class="nsentbadge">✓ '+t.badge+'</span>';
       }).join("");
-      return '<div class="noteitem'+(menuOpen?" notemenu-open":"")+(n.reflected?" reflected":"")+'">'+
+      return '<div class="noteitem'+(menuOpen?" notemenu-open":"")+(n.reflected?" reflected":"")+(askWaiting("n", n)?" askw":"")+'">'+
         '<div class="nhead"><span class="pill small spectl-type-note">📝 打合せ記録</span><span class="ndate">'+escapeHtml(dateLabel)+' ・ '+escapeHtml(n.author||"")+'</span>'+
         (n.reflected ? '<span class="pill reflect small on">✓反映済み</span>' : '')+
         noteDecMarkHtml(n)+
@@ -12129,7 +12156,7 @@
     f = f || {};
     if(f.noShare) return "";
     var b = function(act, label, on, tip){
-      return '<button type="button" class="qtgbtn'+(on?" on":"")+'" data-qtg="'+act+'" data-uk="'+kind+'" data-uid="'+escapeHtml(id)+'" title="'+escapeHtml(tip)+'">'+(on?"✓":"")+label+'</button>';
+      return '<button type="button" class="qtgbtn'+(on?" on":"")+(act==="ask"?" qask":"")+'" data-qtg="'+act+'" data-uk="'+kind+'" data-uid="'+escapeHtml(id)+'" title="'+escapeHtml(tip)+'">'+(on?"✓":"")+label+'</button>';
     };
     return '<div class="qtg">'+
       b("refl", "反映", !!f.reflected, f.reflected ? "おうちノートに出しています（押すと外す）" : "おうちノートの家づくりの項目に出す")+
@@ -12716,7 +12743,7 @@
     var ops = uniOpsSections("att", a.id, drawCtx ? specDrawBtnsHtml(opsId, [a], drawCtx, true) : "",
       { reflected: a.reflected && sharable, reflectNote: sharable ? "" : "この種類（"+(qtLabel(a.quoteType)||"")+"）はお客様には出ません", ask: a.askDecision, home: a.homeShow },
       specSentInfo(a));
-    return '<div class="spectl-card spectl-type-vendor-border'+(a.reflected && sharable ? ' reflected' : '')+'">'+
+    return '<div class="spectl-card spectl-type-vendor-border'+(a.reflected && sharable ? ' reflected' : '')+(askWaiting("att", a) ? ' askw' : '')+'">'+
       '<a class="spectl-thumb" href="'+escapeHtml(url)+'" target="_blank" rel="noopener">'+thumb+'</a>'+
       '<div class="spectl-meta"><div class="row" style="gap:5px;">'+
         '<span class="pill small spectl-type-vendor">見積から</span>'+quotePill(a.quoteType)+
@@ -12980,6 +13007,7 @@
       ? (relatedNote ? '<div style="flex-basis:100%; margin-block-start:5px;">'+badgeTogglePillsHtml("note:"+relatedNote.id, relatedNote.badges)+'</div>' : "")
       : '<div style="flex-basis:100%; margin-block-start:5px;">'+badgeTogglePillsHtml("sp:"+p.id, p.badges, "spec")+'</div>';
     var cardClass = "spectl-card "+typeClass+"-border"+(reflectedNow ? " reflected" : "");
+    if(p.kind==="note" ? askWaiting("n", state.meetingNotes.find(function(n){ return n.id===(p.source&&p.source.noteId); })) : askWaiting("sp", p)) cardClass += " askw";
     // 操作メニューの並び（打合せ記録のカードと同じ順）：書き込む→お客様へ→タスク・依頼→整理→削除
     // 操作メニュー（記録・写真・PDF・見積の書類で同じ並び）：書き込む→反映→追加見積り→社内タスク→業者へGmail→Gmailから取り込み→部位の変更→編集・削除
     var opsSections = function(drawHtml){
