@@ -137,6 +137,8 @@
   .imgcell .by.me{ background:var(--brown); color:#fff; }
   .imgcell .del{ position:absolute; top:4px; right:4px; width:28px; height:28px; border-radius:50%; border:none; background:rgba(0,0,0,.55); color:#fff; font-size:1rem; line-height:1; cursor:pointer; }
   .toast{ position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#3a302b; color:#fff; padding:10px 18px; border-radius:999px; font-size:.9rem; z-index:9; max-width:90vw; text-align:center; }
+  .msg{ overflow-wrap:anywhere; }
+  .msglink{ color:#2b6cb0; text-decoration:underline; overflow-wrap:anywhere; word-break:break-all; }
 </style>
 </head>
 <body>
@@ -408,12 +410,13 @@
   });
 
   // ---------- メッセージ（おうちノートと同じやりとり。/api/early-data に POST） ----------
+  function linkify(h){ return String(h).replace(/https?:\/\/[^\s<>"'（）「」、。]+/g, function(u){ var t = ""; var mm = u.match(/[).,!?;:]+$/); if(mm){ t = mm[0]; u = u.slice(0, -t.length); } return '<a href="'+u+'" target="_blank" rel="noopener" class="msglink">'+u+'</a>'+t; }); }
   function msgListHtml(){
     var ms = data.messages || [];
     if(!ms.length) return '<div class="empty" style="margin-bottom:10px;">まだメッセージはありません。</div>';
     return '<div class="msgs">'+ms.map(function(m){
       var me = m.fromCustomer;
-      return '<div class="msg '+(me?"me":"staff")+'"><div class="mm">'+(me?"あなた":esc(m.sender||"住まいるハウジング"))+' ・ '+msgTime(m.createdAt)+(me?'':nwTag(m.createdAt))+'</div>'+esc(m.content)+msgFilesHtml(m.files)+'</div>';
+      return '<div class="msg '+(me?"me":"staff")+'"><div class="mm">'+(me?"あなた":esc(m.sender||"住まいるハウジング"))+' ・ '+msgTime(m.createdAt)+(me?'':nwTag(m.createdAt))+'</div>'+linkify(esc(m.content))+msgFilesHtml(m.files)+'</div>';
     }).join("")+'</div>';
   }
   // メッセージに付いた写真・PDF（押すと開く）

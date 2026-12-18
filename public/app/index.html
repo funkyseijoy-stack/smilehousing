@@ -426,7 +426,8 @@
   .noteitem .ndate{ font-size:.85rem; color:var(--muted); font-weight:700; }
   .noteitem .ntitle{ font-size:.92rem; font-weight:700; }
   .noteitem .nhead{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-block-end:8px; }
-  .noteitem .ntext{ font-size:.85rem; white-space:pre-wrap; }
+  .noteitem .ntext{ font-size:.85rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msglink{ color:#2b6cb0; text-decoration:underline; overflow-wrap:anywhere; word-break:break-all; }
   .noteitem .nbox{ border-radius:10px; padding:8px 10px; margin-block-end:8px; }
   .noteitem .nbox .nboxlabel{ font-size:.85rem; font-weight:700; margin-block-end:3px; }
   .noteitem .nbox.decided{ background:var(--accent-soft); }
@@ -10490,14 +10491,16 @@
   // メッセージ送信時に、お客様のLINE（プロライン）へ自動で知らせるかのチェック
   // お客様がおうちノートのボタンから送ったメッセージ（【変更のご依頼】【決めました】【ご相談】）は、先頭を色付きの印にして目立たせる
   var MSG_TAGS = {"【変更のご依頼】":"#c9575a", "【お返事】":"#7b4fb0", "【決めました】":"#2f7a4a", "【ご相談】":"#b07a1a"};
+  // メッセージの中のURLを押せるリンクにする（長いURLも枠の中で折り返す）
+  function linkify(h){ return String(h).replace(/https?:\/\/[^\s<>"'（）「」、。]+/g, function(u){ var t = ""; var mm = u.match(/[).,!?;:]+$/); if(mm){ t = mm[0]; u = u.slice(0, -t.length); } return '<a href="'+u+'" target="_blank" rel="noopener" class="msglink">'+u+'</a>'+t; }); }
   function msgTagged(m){
     var c = String(m.content||"");
     if(m.fromCustomer){
       for(var k in MSG_TAGS){ if(c.indexOf(k)===0){
-        return '<span style="display:inline-block; background:'+MSG_TAGS[k]+'; color:#fff; font-weight:700; border-radius:999px; padding:1px 10px; margin-inline-end:6px;">'+escapeHtml(k.replace(/[【】]/g,""))+'</span>'+escapeHtml(c.slice(k.length));
+        return '<span style="display:inline-block; background:'+MSG_TAGS[k]+'; color:#fff; font-weight:700; border-radius:999px; padding:1px 10px; margin-inline-end:6px;">'+escapeHtml(k.replace(/[【】]/g,""))+'</span>'+linkify(escapeHtml(c.slice(k.length)));
       } }
     }
-    return escapeHtml(c);
+    return linkify(escapeHtml(c));
   }
   function refreshMessageLine(){
     refreshMessageLineOne("messageLineWrap","messageLineLabel","messageLine");
