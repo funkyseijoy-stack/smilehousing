@@ -2242,6 +2242,10 @@
   <section class="panel" id="panel-settings">
     <div class="detailhead"><button class="backbtn" data-backhome="1">← ホームへ</button></div>
     <div class="row" style="justify-content:flex-end; margin-block-end:8px;"><button type="button" class="btn secondary small" data-bnavgo-inline="brand">🎨 アプリアイコンを変える</button></div>
+    <div class="card" id="appLinkCard">
+      <h3>📱 住まいるアプリのURL（スタッフ用）</h3>
+      <div id="appLinkList"></div>
+    </div>
     <div class="card" id="pageLinksCard">
       <h3>🔗 お客様にご案内するページのURL</h3>
       <p class="muted help" style="margin:0 0 8px; font-size:.85rem;">ログイン不要で、どなたでも開けるページです。ホームページ・Instagram・LINE・チラシなどに貼ってご案内ください。</p>
@@ -4703,7 +4707,7 @@
       { name:"🏡 施工事例・イメージ集", url:o+"/gallery/", note:"" },
       { name:"🧺 収納プラン（OBのお客様向け）", url:o+"/shuno/", note: bx.publicOn ? "" : "いまは公開していません（収納プランの設定で公開）" }
     ];
-    box.innerHTML = rows.map(function(r){
+    var rowHtml = function(r){
       return '<div style="padding:8px 0; border-top:1px solid var(--border);">'+
         '<div style="font-weight:700;">'+escapeHtml(r.name)+'</div>'+
         '<div class="row" style="gap:6px; align-items:center; flex-wrap:wrap; margin-block-start:4px;">'+
@@ -4712,7 +4716,11 @@
           '<a class="btn secondary small" href="'+escapeHtml(r.url)+'" target="_blank" rel="noopener">開く</a></div>'+
         (r.note ? '<div class="muted" style="font-size:.85rem; margin-block-start:2px;">'+escapeHtml(r.note)+'</div>' : '')+
       '</div>';
-    }).join("");
+    };
+    box.innerHTML = rows.map(rowHtml).join("");
+    // アプリ自体のURLはスタッフ用なので、お客様向けの一覧とは別のカードに出す（まちがえてお客様に送らないように）
+    var ab = document.getElementById("appLinkList");
+    if(ab) ab.innerHTML = rowHtml({ name:"住まいるアプリ", url:o+"/app/", note:"新しいスマホやパソコンで使うときは、このURLを開いてログインします。お客様には送らないでください。" });
   }
   // ---- 資料請求ページの設定（settings/main.shiryo={on,intro,items:[{id,name,desc,mail,pdfUrl,pdfName,other}]}） ----
   // 最初の資料は netlify/functions/shiryo.mts の SHIRYO_DEFAULTS と同じ内容
@@ -4776,11 +4784,11 @@
     renderShiryoSetting(true); renderPageLinks();
   }
   function wireShiryo(){
-    document.getElementById("pageLinksCard").addEventListener("click", function(e){
+    ["appLinkCard","pageLinksCard"].forEach(function(cid){ document.getElementById(cid).addEventListener("click", function(e){
       var b = e.target.closest("[data-plcopy]"); if(b){ var u = b.getAttribute("data-plcopy");
         (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function(){ toast("URLをコピーしました"); }, function(){ prompt("このURLをコピーしてください", u); }); return; }
       var i = e.target.closest("[data-plsel]"); if(i) i.select();
-    });
+    }); });
     var card = document.getElementById("shiryoCard");
     card.addEventListener("input", function(){ if(shrEdit) shrEdit.dirty = true; document.getElementById("shrStatus").textContent = "未保存の変更があります"; });
     card.addEventListener("change", function(){ if(shrEdit) shrEdit.dirty = true; });
