@@ -1215,7 +1215,7 @@ export default async (req: Request, context: Context) => {
     estimates: ((okaiCustomer && okaiCustomer.customerEstimates) || []).map((x: any) => ({
       // 状態が「金額確認中」のときは、金額が入っていてもお客様には渡さない（社内で控えている金額）
       id: x.id || "", title: x.title || "", amount: x.estimateState === "金額確認中" ? "" : (x.amount || ""), note: x.note || "",
-      customerResponse: x.customerResponse || "未回答", estimateState: x.estimateState || "", createdAt: x.createdAt || "",
+      customerResponse: x.customerResponse || "未回答", estimateState: x.estimateState || "", createdAt: x.createdAt || "", updated: x.updated || "",
     })),
     notifyEmail: (okaiCustomer && okaiCustomer.notifyEmail && okaiCustomer.notifyEmail.email) || "",
     familyProfile: okaiCustomer && okaiCustomer.customerProfile ? {

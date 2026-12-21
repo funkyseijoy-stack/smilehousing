@@ -2555,10 +2555,12 @@ function homeHtml(){ return homeParts().main; }
   function requestRowHtml(){
     homeLatestIds = {};
     var slots = [], nAsk = 0, hasDraw = false, hasQ = false;
+    // 新しいものを先頭に並べる（日時は各お願いの日時）
+    var addSlot = function(at, h){ var t = Date.parse(at||""); slots.push({t: isNaN(t) ? 0 : t, h: h}); };
     var tagH = function(t){ return t ? '<span class="ptag">'+esc(t)+'</span>' : ''; };
     // 📌 スタッフが「ホームに出す」にしたメッセージ → ❓ 住まいるからの確認（その場で回答）を先に
     (data.pinnedMessages||[]).forEach(function(m){
-      slots.push('<div class="hslot"><div class="hdate"><span class="rqk pin">📌 お知らせ</span></div>'+
+      addSlot(m.at||m.createdAt, '<div class="hslot"><div class="hdate"><span class="rqk pin">📌 お知らせ</span></div>'+
         '<div class="fcard rqpin"><div class="fhd"><span class="fd">'+fmtD(m.createdAt)+'</span>'+nwTag(m.at)+'</div>'+
         (m.content ? '<div class="rqt">'+esc(m.content)+'</div>' : '')+
         ((m.files||[]).length ? '<div class="thumbs">'+m.files.map(function(f){ return thumbHtml(f); }).join("")+'</div>' : '')+
@@ -2566,7 +2568,7 @@ function homeHtml(){ return homeParts().main; }
     });
     (data.confirms||[]).forEach(function(q){
       var dl = q.deadline ? String(q.deadline).split("-") : [];
-      slots.push('<div class="hslot"><div class="hdate"><span class="rqk conf">❓ 住まいるからの確認</span></div>'+
+      addSlot(q.at, '<div class="hslot"><div class="hdate"><span class="rqk conf">❓ 住まいるからの確認</span></div>'+
         '<div class="fcard rqconf"><div class="fhd"><span class="fd">'+fmtD(q.at)+'</span>'+nwTag(q.at)+'</div>'+
         '<div class="rqt">'+esc(q.content)+'</div>'+
         (dl.length===3 ? '<div class="rqdl">'+Number(dl[1])+'月'+Number(dl[2])+'日までにお願いします</div>' : '')+
@@ -2581,12 +2583,12 @@ function homeHtml(){ return homeParts().main; }
       (c.rooms||[]).some(function(r){ if((r.items||[]).indexOf(x)>=0){ room = r.id || x.roomId || ""; roomName = r.name || ""; return true; } return false; });
       var big = isPb(x) && !!x.file, tag = roomName || partOf(c, x) || x.label || c.name;
       nAsk++; if(x.key && drawFilesOfKey(x.key).length) hasDraw = true; if(cardHasQ(x.key)) hasQ = true;
-      slots.push('<div class="hslot'+(big?' big':'')+'"><div class="hdate">'+tagH(tag)+' <span class="rqk ask">🟡 ご確認ください</span></div>'+
+      addSlot(e.at, '<div class="hslot'+(big?' big':'')+'"><div class="hdate">'+tagH(tag)+' <span class="rqk ask">🟡 ご確認ください</span></div>'+
         feedCardHtml({c:c, x:x, room:room, at:e.at}, {row:true, tag:tag})+
         '<div class="homelink" style="margin-top:4px;"><button class="linkbtn" data-buildcat="'+esc(c.id)+'">'+esc(c.name)+'の記録を見る ›</button></div></div>');
     });
     consItems().forEach(function(c){
-      slots.push('<div class="hslot"><div class="hdate">'+tagH(c.part||c.title||"打合せ")+' <span class="rqk cons">💭 ご検討ください</span></div>'+
+      addSlot(c.at||c.date, '<div class="hslot"><div class="hdate">'+tagH(c.part||c.title||"打合せ")+' <span class="rqk cons">💭 ご検討ください</span></div>'+
         '<div class="fcard rqcons"><div class="fhd"><span class="fd">'+fmtD(c.date)+'</span></div>'+
         '<div class="rqt">'+esc(c.t)+'</div>'+
         (c.id ? '<button class="linkbtn" data-opennote="'+esc(c.id)+'">打合せ記録を見る ›</button>' : '')+
@@ -2595,13 +2597,14 @@ function homeHtml(){ return homeParts().main; }
     (data.estimates||[]).forEach(function(x){
       var pend = x.estimateState ? x.estimateState==="金額確認中" : !String(x.amount||"").trim();
       if(pend || !x.id || estIsMinus(x) || (x.customerResponse||"未回答")!=="未回答") return;
-      slots.push('<div class="hslot"><div class="hdate">'+tagH("追加見積り")+' <span class="rqk est">ご確認ください</span></div>'+
+      addSlot(x.updated||x.createdAt, '<div class="hslot"><div class="hdate">'+tagH("追加見積り")+' <span class="rqk est">ご確認ください</span></div>'+
         '<div class="hest wait"><div class="et">'+esc(x.title||"追加見積り")+'</div>'+
         (x.note ? '<div class="en">'+esc(x.note)+'</div>' : '')+
         '<div class="ea">'+esc(estAmountText(x))+'<small>税抜き</small></div>'+
         '<div class="eb"><button class="btn ol" data-estresp="見送り" data-estid="'+esc(x.id)+'">見送る</button><button class="btn dk" data-estresp="承認" data-estid="'+esc(x.id)+'">✅ 承認する</button></div></div></div>');
     });
     if(!slots.length) return latestNotesHtml();
+    slots = slots.map(function(o, i){ o.i = i; return o; }).sort(function(p, q){ return (q.t - p.t) || (p.i - q.i); }).map(function(o){ return o.h; });
     return '<div class="sechd"><h3>🙋 ご確認・ご決定のお願い</h3><span class="countpill">'+slots.length+'件</span></div>'+
       (nAsk ? '<p class="rqlead">内容をご覧になり、よろしければ<b>「これで決定」</b>、直したいところがあれば<b>「変更したい」</b>を押してください。'+(hasQ ? 'ご質問へのお返事は<b>「お返事・変更」</b>から、まとめて送れます。' : '')+(hasDraw ? '図面に書き込んで伝えることもできます。' : '')+'</p>' : '')+
       (slots.length>1 ? '<p class="hint">横にスクロールすると、ほかの'+(slots.length-1)+'件が見られます →</p>' : '')+
