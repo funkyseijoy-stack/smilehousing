@@ -140,7 +140,7 @@ export async function deliverNow(projectId: string, beacon: string | null, items
   let p = { sent: 0, total: 0 };
   let okIds = new Set<string>();
   if (act.size && !(onlySubs && !onlySubs.size)) {
-    try { const pr = await sendPushToProject(projectId, (page: string) => pushPayload(items, page), onlySubs); p = { sent: pr.sent, total: pr.total }; okIds = pr.okIds; }
+    try { const pr = await sendPushToProject(projectId, (page: string) => pushPayload(items, page), onlySubs, project.noteView); p = { sent: pr.sent, total: pr.total }; okIds = pr.okIds; }
     catch (e) { console.error("push failed", e); }
   }
   const subsAfter = await listSubs(projectId);

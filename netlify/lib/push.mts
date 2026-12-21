@@ -58,7 +58,8 @@ export async function saveSub(doc: any) {
 
 // この案件の届く端末すべてに送る
 // payload は {title,body} か、端末のページ（note／kiroku）ごとに文を作る関数
-export async function sendPushToProject(projectId: string, payload: { title: string; body: string } | ((page: string) => { title: string; body: string }), onlyIds?: Set<string>) {
+export async function sendPushToProject(projectId: string, payload: { title: string; body: string } | ((page: string) => { title: string; body: string }), onlyIds?: Set<string>, view?: string) {
+  // view＝案件の「お客様のリンクで開くページ」（note／kiroku）。決めてあれば、登録したページに関係なくその文で送る
   // onlyIds を渡したときは、その端末だけに送る（「ご主人だけ」「奥様だけ」に送るとき）
   const subs = (await listSubs(projectId)).filter(isActive).filter((x: any) => !onlyIds || onlyIds.has(String(x.id)));
   const okIds = new Set<string>();
@@ -68,8 +69,9 @@ export async function sendPushToProject(projectId: string, payload: { title: str
   let sent = 0, failed = 0;
   const now = new Date().toISOString();
   await Promise.all(subs.map(async (x) => {
-    const pl = typeof payload === "function" ? payload(x.page || "note")
-      : (x.page === "kiroku" ? { title: "お打合せの記録", body: "お打合せの記録が更新されました。" } : payload);
+    const pg = (view === "note" || view === "kiroku") ? view : (x.page || "note");
+    const pl = typeof payload === "function" ? payload(pg)
+      : (pg === "kiroku" ? { title: "お打合せの記録", body: "お打合せの記録が更新されました。" } : payload);
     const title = pl.title || "おうちノート";
     const body = pl.body || "更新されました。";
     try {
