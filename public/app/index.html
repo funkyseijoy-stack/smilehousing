@@ -2157,7 +2157,6 @@
               <div id="meetingNoteBadgePicker"></div>
             </details>
             <p class="muted" id="meetingNoteEditHint" style="margin:6px 0 0; font-size:.85rem;" hidden>編集中：内容を書き換えて更新を押してください（添付ファイルは、上の「いまの添付」で削除・差し替え、下の欄で追加ができます）。</p>
-            <label class="field mnaskdec" style="flex-direction:row; align-items:center; gap:8px;"><input type="checkbox" id="meetingNoteAskDecide"> ✅ お客様に決定をお願いする（記録するとおうちノートに反映し、決定ボタンを出します）</label>
             <div class="row" style="margin-block-start:8px;"><button class="btn" id="btnAddMeetingNote">記録する</button><button class="btn secondary" id="btnCancelEditMeetingNote" hidden>キャンセル</button></div>
           </div>
           <div class="card" id="recListCard">
@@ -18541,7 +18540,6 @@
     var fileInput = document.getElementById("meetingNoteFile");
     var pidNote = state.currentProjectId; // アップロード中に別の案件を開いても、最初の案件に保存する
     var asPlan = !!(document.getElementById("meetingNoteAsPlan") && document.getElementById("meetingNoteAsPlan").checked);
-    var askDecide = !!(document.getElementById("meetingNoteAskDecide") && document.getElementById("meetingNoteAskDecide").checked);
     var lineFileFail = await mnUploadLineFiles();
     if(lineFileFail) toast("行に付けたファイルのうち "+lineFileFail+" 件を保存できませんでした");
     var lineAsk = mnHasLineAsk();
@@ -18600,11 +18598,9 @@
       existing.talkPublic = talkPublic;
       existing.internal = internal;
       existing.noteLines = mnNoteLines();
-      // 「お客様に決定をお願いする」／行の「決定してもらう」：おうちノートに反映（記録全体のチェックは決定ボタンも出す）
-      if(askDecide){ existing.askDecision = true; }
-      else if(existing.askDecision===true){ existing.askDecision = false; } // チェックを外して更新したら、決定のお願いをやめる
-      if((askDecide || lineAsk) && !existing.reflected){ existing.reflected = true; existing.reflectedAt = nowIso(); }
-      if((askDecide || lineAsk) && !existing.specPart && !newMeetingNoteSpecPart) existing.specPart = recLeafPart("general", "", projectById(existing.projectId)); // 部位なしはお客様画面に出ないので「総合」に
+      // 記録全体の決定ボタン（askDecision）は「⋮ 操作」のスイッチだけで切り替える。編集して更新しても変えない
+      if(lineAsk && !existing.reflected){ existing.reflected = true; existing.reflectedAt = nowIso(); }
+      if(lineAsk && !existing.specPart && !newMeetingNoteSpecPart) existing.specPart = recLeafPart("general", "", projectById(existing.projectId)); // 部位なしはお客様画面に出ないので「総合」に
       if(!existing.specPart && mnHasLineParts()) existing.specPart = recLeafPart("general", "", projectById(existing.projectId));
       existing.channel = channel;
       existing.message = message;
@@ -18649,10 +18645,9 @@
     var n = { id:uid("note"), projectId: pidNote, title:title, decided:decided, open:open, talk:talk, talkPublic:talkPublic, internal:internal, noteLines:mnNoteLines(), channel:channel, message:message,
       content: meetingNoteDerivedContent(decided, open), date: noteDate, files: newFiles, author: state.currentUser||"", createdAt: nowIso(),
       specPart: newMeetingNoteSpecPart || (mnHasLineParts() ? recLeafPart("general", "", projectById(pidNote)) : null), badges: badgesToApply, autoCreated: {} };
-    if(askDecide) n.askDecision = true;
-    if(askDecide || lineAsk || talk || decided || open || message || newFiles.length){ n.reflected = true; n.reflectedAt = nowIso(); } // お客様に出す内容があれば自動で反映
+    if(lineAsk || talk || decided || open || message || newFiles.length){ n.reflected = true; n.reflectedAt = nowIso(); } // お客様に出す内容があれば自動で反映
     if(n.reflected && !n.specPart) n.specPart = recLeafPart("general", "", projectById(pidNote));
-    if((askDecide || lineAsk) && !n.specPart) n.specPart = recLeafPart("general", "", projectById(pidNote)); // 部位なしはお客様画面に出ないので「総合」に
+    if(lineAsk && !n.specPart) n.specPart = recLeafPart("general", "", projectById(pidNote)); // 部位なしはお客様画面に出ないので「総合」に
     state.meetingNotes.push(n);
     cancelEditMeetingNote();
     render();
@@ -18661,7 +18656,7 @@
     await applyNewlyOnBadges(n, badgesToApply, vendorIdToApply, assigneeToApply);
     if(lineActsToApply.length) await runNoteLineActs(n, lineActsToApply);
     if(asPlan && newFiles.length) toast(planFailed ? ("図面に登録できなかったファイルが "+planFailed+" 件あります") : "図面にも登録しました");
-    else if(askDecide || lineAsk) toast("おうちノートに反映し、お客様に決定をお願いしました");
+    else if(lineAsk) toast("おうちノートに反映し、お客様に決定をお願いしました");
     logActivity("打合せ内容を記録しました");
   }
 
@@ -19406,7 +19401,6 @@
     document.getElementById("meetingNoteTalk").value = n.talk || "";
     document.getElementById("meetingNoteMessage").value = n.message || "";
     document.getElementById("meetingNoteChannel").value = n.channel || "打合せ";
-    var akd = document.getElementById("meetingNoteAskDecide"); if(akd) akd.checked = n.askDecision===true;
     document.getElementById("meetingNoteTalkShow").checked = !!n.talkPublic; // これまでの記録は社内メモ扱いのまま（チェックを入れた記録だけお客様に出る）
     mnLoad(n.talk, (n.decided!=null ? n.decided : (n.content||"")), n.open, n.noteLines);
     var mm = document.querySelector("details.mnmore"); if(mm && (n.message || (n.badges && Object.keys(n.badges).some(function(k){ return n.badges[k]; })))) mm.open = true;
@@ -19444,7 +19438,6 @@
     document.getElementById("meetingNoteMessage").value = "";
     document.getElementById("meetingNoteChannel").value = "打合せ";
     document.getElementById("meetingNoteTalkShow").checked = true;
-    var akd0 = document.getElementById("meetingNoteAskDecide"); if(akd0) akd0.checked = false;
     mnLoad("", "", "", null);
     if(dateInput) dateInput.value = todayStr();
     if(fileInput) fileInput.value = "";

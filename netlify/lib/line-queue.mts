@@ -1,6 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { listSubs, isActive, sendPushToProject } from "./push.mts";
 import { isDemoProject } from "./boaxel.mts";
+import { waitingAsks } from "./ask-count.mts";
 
 // お客様へのLINEのお知らせ（プロライン経由）を、時間帯でまとめて送る。
 // - 夜（20:00〜翌10:00、日本時間）に頼まれた分は、朝10:00に1回だけ送る（同じお客様へ何人が何回頼んでも1回）。
@@ -88,7 +89,8 @@ export function makeItem(body: any): NotifyItem {
 }
 function cut(t: string, n: number) { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; }
 // page＝お客様の端末のページ（note＝おうちノート／kiroku＝お打合せの記録ページ）
-export function pushPayload(items: NotifyItem[], page: string) {
+// asks＝お返事待ちの「ご確認・ご決定のお願い」の件数。「お知らせ」ボタンだけで送るとき（おうちノート）の文に使う
+export function pushPayload(items: NotifyItem[], page: string, asks = 0) {
   const kiroku = page === "kiroku";
   const app = kiroku ? "お打合せの記録" : "おうちノート";
   // お打合せの記録ページにはアルバム（写真）が無いので、写真のお知らせは出さない
@@ -112,6 +114,7 @@ export function pushPayload(items: NotifyItem[], page: string) {
     const t = cut(cmt.text || "", 60);
     parts.push({ title: "スタッフからのひとこと", body: t, line: "📝 ひとこと：" + t });
   }
+  if (!parts.length && asks > 0 && !kiroku) return { title: app, body: `ご確認のお願いが${asks}件あります。` };
   if (!parts.length) return { title: app, body: app + "が更新されました。" };
   if (parts.length === 1) return { title: parts[0].title, body: parts[0].body };
   return { title: app + "が更新されました", body: parts.map((x) => x.line).join("\n") };
@@ -140,7 +143,10 @@ export async function deliverNow(projectId: string, beacon: string | null, items
   let p = { sent: 0, total: 0 };
   let okIds = new Set<string>();
   if (act.size && !(onlySubs && !onlySubs.size)) {
-    try { const pr = await sendPushToProject(projectId, (page: string) => pushPayload(items, page), onlySubs, project.noteView); p = { sent: pr.sent, total: pr.total }; okIds = pr.okIds; }
+    try {
+      const manualOnly = !(items || []).some((x) => x && x.kind !== "manual");
+      const asks = manualOnly && project.noteView !== "kiroku" ? await waitingAsks({ ...project, id: projectId }) : 0;
+      const pr = await sendPushToProject(projectId, (page: string) => pushPayload(items, page, asks), onlySubs, project.noteView); p = { sent: pr.sent, total: pr.total }; okIds = pr.okIds; }
     catch (e) { console.error("push failed", e); }
   }
   const subsAfter = await listSubs(projectId);

@@ -400,6 +400,17 @@
   .ckrow .ckr{ margin-top:6px; padding:8px 10px; border-radius:10px; background:var(--bg); font-size:14px; line-height:1.6; white-space:pre-line; overflow-wrap:anywhere; }
   .rqk.cons{ background:#ece8f5; color:#5a4687; border:0; border-radius:999px; padding:1px 8px; }
   .rqk.ask{ background:#ffe48a; color:#5c4300; }
+  /* 「ご確認・ご決定のお願い」：題名の帯＋枠で、下のカードがこの欄の中身だと分かるように */
+  .rqbox{ scroll-margin-top:12px; margin:22px 0 20px; border:2px solid var(--brown); border-radius:16px; background:var(--card); overflow:hidden; }
+  .rqbar{ display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--brown); color:#fff; padding:12px 14px; }
+  .rqtop{ display:flex; align-items:center; gap:10px; width:100%; margin:0 0 16px; padding:13px 14px; border:none; border-radius:14px; background:var(--brown); color:#fff; font:inherit; font-size:1rem; font-weight:700; line-height:1.5; text-align:left; cursor:pointer; }
+  .rqtop .rt{ flex:1; min-width:0; }
+  .rqtop b{ font-size:1.2em; }
+  .rqtop .rg{ flex:none; background:#fff; color:var(--brown); border-radius:999px; padding:5px 12px; font-size:.84rem; }
+  .rqbar h3{ margin:0; font-size:1.12rem; line-height:1.4; color:#fff; }
+  .rqbar span{ flex:none; background:#fff; color:var(--brown); border-radius:999px; padding:3px 11px; font-size:.88rem; font-weight:700; }
+  .rqin{ padding:12px 10px 4px; }
+  .rqin .hrow{ margin-bottom:6px; }
   .rqlead{ font-size:14px; line-height:1.7; color:var(--ink); margin:-2px 2px 8px; }
   .hstrip .hslot:not(.big){ flex-basis:88%; max-width:88%; }
   .hslot .btns .btn{ padding-inline:2px; }
@@ -1232,6 +1243,7 @@
       }
       // スタッフが「お客様のリンクで開くページ」をお打合せの記録ページにしているときは、同じリンクのまま記録ページへ
       if(j.view==="kiroku"){ location.replace("/kiroku/?p="+encodeURIComponent(P)+"&t="+encodeURIComponent(T)); return; }
+      dropTwinNotes(j);
       data = j;
       initSeen();
       document.getElementById("nav").hidden = false;
@@ -1464,6 +1476,38 @@ function consItems(){
     return !!(keepNew && keepNew[String(t)]);
   }
   function nwTag(t){ return isNew(t) ? '<span class="tag nw">NEW</span>' : ''; }
+  // 同じ日・同じ文章・同じ名前のファイルの打合せ記録が2件あるとき（部位違いで2回記録したなど）は、1件だけ出す。
+  // 残すのは、決定済みのもの → 新しいもの の順。変更のご依頼のやりとりがある記録は隠さない。データは消さない。
+  function dropTwinNotes(j){
+    var norm = function(v){ return String(v||"").replace(/\s+/g, ""); };
+    var hasThread = {}; (j.messages||[]).forEach(function(m){ var k = /^[nl]:(.+)$/.exec(m.chgKey||""); if(k) hasThread[m.chgKey] = 1; });
+    var groups = {}, decided = {};
+    (j.categories||[]).forEach(function(c){ catAllItems(c).forEach(function(x){
+      if(x.type!=="note" || !x.id || x.partial) return;
+      if(x.cardStatus==="決定") decided[x.id] = 1;
+      if(hasThread[x.key]) hasThread[x.id] = 1;
+      if(x.lineCard) return;
+      var body = norm(x.talk)+"|"+norm(x.decided)+"|"+norm(x.open);
+      if(body.length < 12) return;
+      var fs = (x.files||[]); (x.lines||[]).forEach(function(l){ fs = fs.concat(l.files||[]); });
+      var sig = [x.date, body, norm(x.message), x.estId||"", fs.map(function(f){ return norm(f.name) || f.url; }).sort().join("/")].join("#");
+      (groups[sig] = groups[sig] || []).push(x);
+    }); });
+    var drop = {};
+    Object.keys(groups).forEach(function(k){
+      var g = groups[k]; if(g.length<2) return;
+      g.sort(function(a,b){ return (decided[b.id]?1:0)-(decided[a.id]?1:0) || String(b.upd||b.at||"").localeCompare(String(a.upd||a.at||"")); });
+      g.slice(1).forEach(function(x){ if(x.id!==g[0].id && !hasThread[x.id]) drop[x.id] = 1; });
+    });
+    if(!Object.keys(drop).length) return;
+    var keep = function(x){ return !(x.type==="note" && drop[x.id]); };
+    (j.categories||[]).forEach(function(c){
+      if(c.items) c.items = c.items.filter(keep);
+      if(c.roomMisc) c.roomMisc = c.roomMisc.filter(keep);
+      (c.rooms||[]).forEach(function(r){ if(r.items) r.items = r.items.filter(keep); });
+    });
+    if(j.notes) j.notes = j.notes.filter(function(n){ return !drop[n.id]; });
+  }
   function catAllItems(c){
     var a = (c.items||[]).concat(c.roomMisc||[]);
     (c.rooms||[]).forEach(function(r){ a = a.concat(r.items||[]); });
@@ -1634,6 +1678,8 @@ function homeHtml(){ return homeParts().main; }
     var nextBox = '<div class="sechd"><h3>📅 次の打合せ</h3></div><div class="qbox">'+rvLine+
       (nmText ? '<div class="qdetail nmtext">📝 '+esc(nmText)+'</div>' : '')+'</div>';
     // ホームの上から：スタッフより → NEW → わが家のアルバム → 最新の打合せ記録 → 次の打合せ → 家づくりの進行状況 → ご検討いただく事
+    var reqHtml = safeHtml("ご確認・ご決定のお願い", requestRowHtml);
+    out += reqTopHtml();
     out += a2hsBannerHtml();
     out += '<div data-pushslot="home"></div>';
     // 写真が重ならないよう、ホームの写真は「🆕 新しい写真」（最後に送った写真）だけ。アルバムは下のタブから
@@ -1642,7 +1688,7 @@ function homeHtml(){ return homeParts().main; }
     out += updatesHtml();
     // 「🙋 お願いしたいこと」：決定待ち・ご検討いただく事・返事待ちの追加見積りを横スクロールのカードで。
     // 何も無いときだけ、従来どおり最新の打合せ記録を出す（2026年11月28日〜）
-    out += safeHtml("ご確認・ご決定のお願い", requestRowHtml);
+    out += reqHtml;
     out += safeHtml("ただいま確認しています", custAsksHtml);
     // 「📝 打合せ記録」の欄（ホームに出すにした記録）は出さない（家づくりの記録の段と二重になるため。2026年11月16日〜）
     // 「✅ ご確認・ご決定ください」も出さない（2026年11月21日〜。決定は家づくりの記録の各カードで）。
@@ -2120,6 +2166,21 @@ function homeHtml(){ return homeParts().main; }
       var inLatest = function(x){ var k = String(x.key||""); return k.indexOf("n:")===0 && !x.partial && homeLatestIds[k.slice(2)]; };
       (c.items||[]).concat(c.roomMisc||[]).forEach(function(x){ if(inLatest(x)) return; list.push({c:c, x:x, room:"", at:String(x.at||x.date||x.createdAt||"")}); });
       (c.rooms||[]).forEach(function(r){ (r.items||[]).forEach(function(x){ if(inLatest(x)) return; list.push({c:c, x:x, room:r.id||x.roomId||"", at:String(x.at||x.date||x.createdAt||"")}); }); });
+      // 1つの内容は1回だけ：上のお願いの欄に出しているカードは出さず、行だけのカードがある記録からはその行を除く
+      var lineT = {};
+      list.forEach(function(e){ var x = e.x; if(x.type==="note" && x.lineCard && x.id){ var o = lineT[x.id] = lineT[x.id]||{}; [x.talk, x.decided, x.open].forEach(function(t){ t = String(t||"").trim(); if(t) o[t] = 1; }); } });
+      list = list.filter(function(e){
+        var x = e.x;
+        if(x.key && reqShown.keys[x.key]) return false;
+        if(x.type!=="note" || !x.id) return true;
+        if(reqShown.whole[x.id]) return !!x.lineCard && x.cardStatus==="決定";
+        if(x.lineCard) return true;
+        var y = noteRest(x, lineT[x.id], reqShown.cons[x.id]);
+        if(!y) return false;
+        // 行のカードで決めてもらう記録は、残りの内容だけを見せる（記録全体のボタンは重ねない）
+        if(y.showDecide && (y.cardStatus||"検討中")==="検討中" && askDup(c, x)) y = Object.assign({}, y, { showDecide:false });
+        e.x = y; return true;
+      });
       if(!list.length) return;
       list.sort(function(a,b){ return tAt(b.at) - tAt(a.at); });
       var shown = list.slice(0, HROW_LIMIT), nNew = catNewCount(c);
@@ -2488,7 +2549,7 @@ function homeHtml(){ return homeParts().main; }
     if(!whole || !lines.length) return false;
     var urls = {}; lines.forEach(function(l){ (l.files||[]).forEach(function(f){ urls[f.url] = 1; }); });
     var useWhole = (whole.files||[]).some(function(f){ return !urls[f.url]; });
-    if(x===whole) return !useWhole;
+    if(!x.lineCard) return !useWhole;
     return useWhole || (whole.cardStatus||"検討中")!=="検討中" || !!chgDone(c, whole);
   }
   function askItems(){
@@ -2575,8 +2636,28 @@ function homeHtml(){ return homeParts().main; }
   }
   // ホームの「🙋 お願いしたいこと」：決定待ちのカード → ご検討いただく事（💭）→ 返事待ちの追加見積り を横スクロールで。
   // 何も無いときは最新の打合せ記録（latestNotesHtml）を出す
+  // お願いの欄に出したもの（下の「家づくりの記録」に同じ内容をもう一度出さないための控え）
+  var reqShown = { keys:{}, whole:{}, cons:{}, ests:{} };
+  // 記録のカードから、別のカードで出ている行（決定してもらう行・お願いの欄に出した💭）を除いた写し。何も残らなければ null
+  function noteRest(x, lineTexts, consTexts){
+    var cut = function(v, sets){ return String(v||"").split("\n").filter(function(t){ var k = t.trim(); return k && !sets.some(function(o){ return o && o[k]; }); }).join("\n"); };
+    var y = Object.assign({}, x, { talk:cut(x.talk,[lineTexts]), decided:cut(x.decided,[lineTexts]), open:cut(x.open,[lineTexts, consTexts]) });
+    if(y.talk===String(x.talk||"") && y.decided===String(x.decided||"") && y.open===String(x.open||"")) return x;
+    y.lines = (x.lines||[]).filter(function(l){ var k = String(l.t||"").trim(); return !((lineTexts && lineTexts[k]) || (l.m==="o" && consTexts && consTexts[k])); });
+    var left = y.talk || y.decided || y.open || String(y.message||"").trim() || (y.files||[]).length || y.lines.some(function(l){ return (l.files||[]).length; }) || (x.showDecide && x.cardStatus==="決定") || x.estId;
+    return left ? y : null;
+  }
+  // ホームのいちばん上の自動のお知らせ「ご確認・ご決定のお願いが n件 あります」（お返事待ちがあるときだけ。押すとその欄へ）。
+  // 数え方は netlify/lib/ask-count.mts（スマホの通知の文）と同じ内容にすること
+  var reqWaitN = 0;
+  function reqTopHtml(){
+    if(!reqWaitN) return "";
+    return '<button class="rqtop" data-jump="sec-req"><span class="rt">🙋 ご確認・ご決定のお願いが <b>'+reqWaitN+'件</b> あります</span><span class="rg">見る ›</span></button>';
+  }
   function requestRowHtml(){
     homeLatestIds = {};
+    reqShown = { keys:{}, whole:{}, cons:{}, ests:{} };
+    reqWaitN = 0;
     var slots = [], nAsk = 0, hasDraw = false, hasQ = false;
     // 新しいものを先頭に並べる（日時は各お願いの日時）
     var addSlot = function(at, h){ var t = Date.parse(at||""); slots.push({t: isNaN(t) ? 0 : t, h: h}); };
@@ -2604,6 +2685,9 @@ function homeHtml(){ return homeParts().main; }
     askItems().forEach(function(e){
       var c = e.c, x = e.x, room = "", roomName = "";
       (c.rooms||[]).some(function(r){ if((r.items||[]).indexOf(x)>=0){ room = r.id || x.roomId || ""; roomName = r.name || ""; return true; } return false; });
+      if(x.key) reqShown.keys[x.key] = 1;
+      if(x.type==="note" && !x.lineCard && x.id) reqShown.whole[x.id] = 1;
+      var ceR = comboEstOf(x); if(ceR && ceR.id) reqShown.ests[ceR.id] = 1;
       var big = isPb(x) && !!x.file, tag = roomName || partOf(c, x) || x.label || c.name;
       nAsk++; if(x.key && drawFilesOfKey(x.key).length) hasDraw = true; if(cardHasQ(x.key)) hasQ = true;
       addSlot(e.at, '<div class="hslot'+(big?' big':'')+'"><div class="hdate">'+tagH(tag)+' <span class="rqk ask">🟡 ご確認ください</span></div>'+
@@ -2611,6 +2695,7 @@ function homeHtml(){ return homeParts().main; }
         '<div class="homelink" style="margin-top:4px;"><button class="linkbtn" data-buildcat="'+esc(c.id)+'">'+esc(c.name)+'の記録を見る ›</button></div></div>');
     });
     consItems().forEach(function(c){
+      if(c.id) (reqShown.cons[c.id] = reqShown.cons[c.id]||{})[c.t] = 1;
       addSlot(c.at||c.date, '<div class="hslot"><div class="hdate">'+tagH(c.part||c.title||"打合せ")+' <span class="rqk cons">💭 ご検討ください</span></div>'+
         '<div class="fcard rqcons"><div class="fhd"><span class="fd">'+fmtD(c.date)+'</span></div>'+
         '<div class="rqt">'+esc(c.t)+'</div>'+
@@ -2620,6 +2705,7 @@ function homeHtml(){ return homeParts().main; }
     (data.estimates||[]).forEach(function(x){
       var pend = x.estimateState ? x.estimateState==="金額確認中" : !String(x.amount||"").trim();
       if(pend || !x.id || estIsMinus(x) || (x.customerResponse||"未回答")!=="未回答") return;
+      if(reqShown.ests[x.id]) return; // 決定のお願いのカードの中に、金額と決定ボタンが出ているもの
       addSlot(x.updated||x.createdAt, '<div class="hslot"><div class="hdate">'+tagH("追加見積り")+' <span class="rqk est">ご確認ください</span></div>'+
         '<div class="hest wait"><div class="et">'+esc(x.title||"追加見積り")+'</div>'+
         (x.note ? '<div class="en">'+esc(x.note)+'</div>' : '')+
@@ -2627,11 +2713,13 @@ function homeHtml(){ return homeParts().main; }
         '<div class="eb"><button class="btn ol" data-estresp="見送り" data-estid="'+esc(x.id)+'">見送る</button><button class="btn dk" data-estresp="承認" data-estid="'+esc(x.id)+'">✅ 承認する</button></div></div></div>');
     });
     if(!slots.length) return latestNotesHtml();
+    // お返事待ちの件数（📌 お知らせは、お返事のいらないものなので数えない）
+    reqWaitN = slots.length - (data.pinnedMessages||[]).length;
     slots = slots.map(function(o, i){ o.i = i; return o; }).sort(function(p, q){ return (q.t - p.t) || (p.i - q.i); }).map(function(o){ return o.h; });
-    return '<div class="sechd"><h3>🙋 ご確認・ご決定のお願い</h3><span class="countpill">'+slots.length+'件</span></div>'+
+    return '<div class="rqbox" id="sec-req"><div class="rqbar"><h3>🙋 ご確認・ご決定のお願い</h3>'+(reqWaitN ? '<span>'+reqWaitN+'件</span>' : '')+'</div><div class="rqin">'+
       (nAsk ? '<p class="rqlead">内容をご覧になり、よろしければ<b>「これで決定」</b>、直したいところがあれば<b>「変更したい」</b>を押してください。'+(hasQ ? 'ご質問へのお返事は<b>「お返事・変更」</b>から、まとめて送れます。' : '')+(hasDraw ? '図面に書き込んで伝えることもできます。' : '')+'</p>' : '')+
       (slots.length>1 ? '<p class="hint">横にスクロールすると、ほかの'+(slots.length-1)+'件が見られます →</p>' : '')+
-      '<div class="hrow rqrow"><div class="hstrip" data-hrow="__req">'+slots.join("")+'</div></div>';
+      '<div class="hrow rqrow"><div class="hstrip" data-hrow="__req">'+slots.join("")+'</div></div></div></div>';
   }
   // 「🔎 ただいま確認しています」：お客様に頼まれて、住まいる側が確認していること（お客様がすることではないので別の段）
   function custAsksHtml(){
@@ -2850,7 +2938,7 @@ function homeHtml(){ return homeParts().main; }
   }
   function lineDecInline(l){
     var f = l.key ? decItemByKey(l.key) : null;
-    if(f && f.x.showDecide){
+    if(f && f.x.showDecide && !((f.x.cardStatus||"検討中")==="検討中" && askDup(f.c, f.x))){ // 記録全体のボタンで決めてもらうときは、行には重ねて出さない
       var ce = (f.x.cardStatus||"検討中")!=="決定" ? comboEstOf(f.x) : null;
       return '<div class="nldec">'+homeDecHtml({title:l.t}, f)+'</div>'+(ce || !l.estId ? '' : noteEstHtml(l));
     }
@@ -2944,6 +3032,10 @@ function homeHtml(){ return homeParts().main; }
     items = items.filter(function(x){ return !(x.swatch && x.swatch.color && x.file && x.file.url); });
     var planboards = items.filter(function(x){ return x.type==="planboard"; });
     var notes = items.filter(function(x){ return x.type==="note"; });
+    // 「この行をお客様に決定してもらう」の行は、記録のカードの中のその行にボタン・はんこが出るので、行だけのカードは重ねて出さない
+    var inlineKeys = {};
+    notes.forEach(function(x){ if(!x.lineCard && !x.partial) (x.lines||[]).forEach(function(l){ if(l.key) inlineKeys[l.key] = 1; }); });
+    notes = notes.filter(function(x){ return !(x.lineCard && inlineKeys[x.key]); });
     var taskPdfs = items.filter(function(x){ return x.type==="photo" && x.source && x.source.taskId; });
     var quotes = items.filter(function(x){ return x.type==="photo" && x.isQuote; });
     var photos = items.filter(function(x){ return x.type==="photo" && !x.isQuote && (!x.source || !x.source.taskId); });
@@ -3041,7 +3133,7 @@ function homeHtml(){ return homeParts().main; }
           var html = '<div class="fcard'+(n.showDecide?' st-'+esc(n.cardStatus||"検討中"):'')+'">'+
             '<div class="fhd"><span class="fd">'+fmtD(n.date)+'</span><span class="tag note">💬 打ち合わせ記録'+((n.partial||n.lineCard)?'の一部':'')+'</span>'+nwTag(n.upd)+(n.channel&&n.channel!=="打合せ"?'<span class="tag">'+esc(n.channel)+'</span>':'')+(partOf(c, n)?'<span class="ptag">'+esc(partOf(c, n))+'</span>':'')+newest+qStampHtml(n)+'</div>';
           if(n.title) html += '<div class="section-item-title">'+esc(n.title)+'</div>';
-          if(hasLines(n)) html += linesHtml(n, false, n.showDecide ? '' : c.name+'・'+(n.title||fmtD(n.date)));
+          if(hasLines(n)) html += linesHtml(n, false, n.showDecide ? '' : c.name+'・'+(n.title||fmtD(n.date)))+(n.lines||[]).map(function(l){ return l.key ? chgThreadHtml(l.key) : ''; }).join("");
           else if(n.talk) html += '<div class="section-item-desc"><strong>内容：</strong>'+esc(n.talk)+'</div>';
           if(!hasLines(n) && n.decided) html += '<div class="section-item-desc"><strong>打合せで仮決定したこと：</strong>'+esc(n.decided)+'</div>';
           if(!hasLines(n) && n.open && n.showDecide) html += qListHtml(n.open);
@@ -3054,7 +3146,7 @@ function homeHtml(){ return homeParts().main; }
             html += comboDecHtml(ce2, ra2, chgLabelOf(c, n), n.key)+chgThreadHtml(n.key)+'</div>';
           } else {
             html += noteEstHtml(n);
-            html += cardDecHtml(n.key, n.cardStatus||"検討中", n.title || n.decided || n.open, n.showDecide)+chgThreadHtml(n.key)+'</div>';
+            html += cardDecHtml(n.key, n.cardStatus||"検討中", n.title || n.decided || n.open, n.showDecide && !((n.cardStatus||"検討中")==="検討中" && askDup(c, n)))+chgThreadHtml(n.key)+'</div>';
           }
           return html;
         }).join("")+'</div>';
