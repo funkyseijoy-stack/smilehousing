@@ -4281,7 +4281,8 @@
   }
   // 担当の割り振り待ち：担当者がいない・自分だけのタスクでない・完了でない
   // 担当者なしでも「📁 案件に登録」したタスク（projAssigned）は割り振り待ちから外す（案件の「タスク」タブで見る）
-  function isAssignWaiting(t){ return !!t && !t.assignee && !t.private && !t.projAssigned && (t.status||"未着手")!=="完了"; }
+  // 確認者を選んで「〇〇確認依頼中」に入っているタスクは、担当者がいなくても割り振り待ちにしない（確認依頼の列に出す）
+  function isAssignWaiting(t){ return !!t && !t.assignee && !t.private && !t.projAssigned && (t.status||"未着手")!=="完了" && !(t.checker && /確認依頼中$/.test(t.status||"")); }
   // 担当者を決めずに、タスクを案件に登録する（割り振り待ちから外れて、その案件の「タスク」タブの未着手へ）
   function projectTaskQuick(id){
     var t = state.tasks.find(function(x){ return x.id===id; }); if(!t) return;
@@ -6347,7 +6348,8 @@
     }
     // 私の担当：ログインしている人が担当・確認者の、完了でないタスク（進捗の列には出さない）
     var me = state.currentUser;
-    if(me){
+    // 担当者で絞り込んでいる間は「私の担当」の列を作らず、すべて進捗の列（社長確認依頼中など）に出す
+    if(me && !state.taskAssigneeFilter){
       var mine = tasks.filter(function(t){ return !waitIds[t.id] && (t.status||"未着手")!=="完了" && (t.assignee===me || t.checker===me); });
       mine.forEach(function(t){ waitIds[t.id] = true; });
       mine.sort(function(a,b){
