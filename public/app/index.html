@@ -6252,7 +6252,7 @@
       if(state.taskProjectFilter==="__none" && t.projectId) return false;
       if(state.taskProjectFilter && state.taskProjectFilter!=="__none" && t.projectId!==state.taskProjectFilter) return false;
       if(state.taskAssigneeFilter==="__none" && t.assignee) return false;
-      if(state.taskAssigneeFilter && state.taskAssigneeFilter!=="__none" && t.assignee!==state.taskAssigneeFilter && t.checker!==state.taskAssigneeFilter) return false;
+      if(state.taskAssigneeFilter && state.taskAssigneeFilter!=="__none" && t.assignee!==state.taskAssigneeFilter && t.checker!==state.taskAssigneeFilter && t.creator!==state.taskAssigneeFilter && t.instructor!==state.taskAssigneeFilter) return false; // 担当・確認者に加えて、その人が作った／指示したタスクも出す（社長に確認を頼んだタスクなど）
       if(state.taskKindFilter==="vendor") return !!t.requestTo;
       if(state.taskKindFilter==="internal") return !t.requestTo;
       if(state.taskKindFilter==="check") return !!t.checker;
