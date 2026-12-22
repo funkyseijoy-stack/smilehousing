@@ -18602,6 +18602,7 @@
       existing.noteLines = mnNoteLines();
       // 「お客様に決定をお願いする」／行の「決定してもらう」：おうちノートに反映（記録全体のチェックは決定ボタンも出す）
       if(askDecide){ existing.askDecision = true; }
+      else if(existing.askDecision===true){ existing.askDecision = false; } // チェックを外して更新したら、決定のお願いをやめる
       if((askDecide || lineAsk) && !existing.reflected){ existing.reflected = true; existing.reflectedAt = nowIso(); }
       if((askDecide || lineAsk) && !existing.specPart && !newMeetingNoteSpecPart) existing.specPart = recLeafPart("general", "", projectById(existing.projectId)); // 部位なしはお客様画面に出ないので「総合」に
       if(!existing.specPart && mnHasLineParts()) existing.specPart = recLeafPart("general", "", projectById(existing.projectId));
