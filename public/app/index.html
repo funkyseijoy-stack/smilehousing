@@ -19908,6 +19908,13 @@
       t.reportTo = picked;
     }
     t.status = newStatus;
+    // 「〇〇確認依頼中」へ移したら、入力画面で確認者を選んだときと同じ動きにする（確認者＝〇〇。担当者がいなければ移した本人）
+    var ckm = /^(.+)確認依頼中$/.exec(newStatus);
+    if(ckm){
+      t.checker = ckm[1];
+      var meNow = state.currentUser || "";
+      if(!t.assignee && meNow && meNow!==ckm[1]) t.assignee = meNow;
+    }
     if(newStatus==="発注済み" && !t.ordered) t.ordered = { by: state.currentUser||"", at: nowIso() }; // 発注済みの列に入れたらはんこも
     t.updatedAt = nowIso();
     if(newStatus==="完了"){ t.completedAt = nowIso(); t.archivedAt = null; }
