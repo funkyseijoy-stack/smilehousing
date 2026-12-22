@@ -6245,6 +6245,50 @@
       }else apply(null);
     }
   }
+  // 🔴 決定したもの（社長の画面だけ・注文の元にする一覧）：お客様・スタッフの「決定」のはんこ（noteDecisions）のうち、まだ発注していないもの。
+  // 「✅ 仮決定」は入れない。「🟢 発注しました」＝発注済みのはんこ（toggleOrdered）、「注文なし」＝orderSkip（そのあと決定し直されたらまた出す）。
+  var DECISION_VIEWER = "社長";
+  var BOSS_DEC_LIMIT = 5;
+  function bossDecisions(){
+    return (state.noteDecisions||[]).filter(function(d){
+      if(!d || d.deletedAt || d.status!=="決定" || !d.cardKey || d.ordered) return false;
+      if(d.orderSkip && String(d.orderSkip.at||"") >= String(d.decidedAt||"")) return false;
+      var p = projectById(d.projectId); if(!p || p.deletedAt || p.finishedAt) return false;
+      if(state.taskDeptFilter && deptOfProject(p)!==state.taskDeptFilter) return false;
+      if(state.taskProjectFilter && p.id!==state.taskProjectFilter) return false;
+      // ホームのカードで先に「発注済み」にしたもの
+      var t = state.tasks.find(function(x){ return !x.deletedAt && x.custDecided && x.custDecided.decisionId===d.id; });
+      return !(t && (t.ordered || t.status==="発注済み"));
+    }).sort(function(a,b){ return String(b.decidedAt||"").localeCompare(String(a.decidedAt||"")); });
+  }
+  function bossDecColHtml(){
+    var list = bossDecisions(), all = !!(state.kanShowAll && state.kanShowAll.__bossdec);
+    var body = (all ? list : list.slice(0, BOSS_DEC_LIMIT)).map(function(d){
+      var p = projectById(d.projectId), di = decisionInfo(d), text = String(di.text || d.label || "").trim();
+      var name = p.customer ? p.customer+(/様$/.test(p.customer) ? "" : "様") : (p.name||"");
+      return '<div class="kwaititem"><div class="cditem"><div class="cdbody">'+
+        '<div class="cdname">'+escapeHtml(name)+(p.customer && p.name ? '<span class="muted" style="font-weight:400;">（'+escapeHtml(p.name)+'）</span>' : '')+'</div>'+
+        '<div class="cdname">'+escapeHtml(noteDecisionName(p, d).replace(/「.*」$/, ""))+'</div>'+
+        (text ? '<div class="cdtext">'+escapeHtml(text)+'</div>' : '')+
+        fileThumbRowHtml(di.files, 64)+
+        '<div class="muted" style="font-size:.85rem; margin-top:4px;">決めた人：'+escapeHtml(d.by||"お客様")+'</div>'+
+        '</div><div class="cdstamp">決定<small>'+escapeHtml(mdOf(d.decidedAt))+'</small></div></div>'+
+        '<button type="button" class="btn small kassignbtn" data-taskact="bossordered" data-id="'+escapeHtml(d.id)+'">🟢 発注しました</button>'+
+        '<button type="button" class="btn small secondary kassignbtn" data-taskact="bossskip" data-id="'+escapeHtml(d.id)+'">注文なし（一覧から消す）</button></div>';
+    }).join("");
+    return '<div class="kcol kbossdec" style="--sc:#d23c32"><div class="khead"><span class="kandot" style="background:#d23c32"></span><span>🔴 決定したもの（未発注）</span><span class="kn tabular">'+list.length+'</span></div>'+
+      '<div class="kbody">'+(list.length ? '<div class="klist">'+body+'</div>' : '<div class="kempty">いまはありません</div>')+
+      (list.length>BOSS_DEC_LIMIT ? '<button type="button" class="kmore" data-kanshowall="__bossdec">'+(all ? '少なく表示 ▴' : 'ほか '+(list.length-BOSS_DEC_LIMIT)+'件 ▾')+'</button>' : '')+'</div></div>';
+  }
+  async function skipBossDecision(did){
+    var d = (state.noteDecisions||[]).find(function(x){ return x.id===did; }); if(!d) return;
+    if(!confirm("注文しないものとして、この一覧から消しますか？\n（決定のはんこと記録はそのまま残ります）")) return;
+    var prev = d.orderSkip || null;
+    d.orderSkip = { by: state.currentUser||"", at: nowIso() };
+    renderKanban();
+    if(await saveDoc("noteDecisions", d.id, d)===false){ d.orderSkip = prev; renderKanban(); toast("保存できませんでした"); return; }
+    toast("一覧から消しました");
+  }
   function renderKanban(){
     var wrap = document.getElementById("kanbanWrap");
     renderTaskFilters();
@@ -6311,6 +6355,8 @@
     // 🔴 お客様決定済み：ホーム（進捗ごと）には出さない（案件ごとの表示・案件の「タスク」タブで見る）
     var decCol = "";
     tasks.forEach(function(t){ if(isDecTask(t)) waitIds[t.id] = true; });
+    // 社長の画面だけ：決定のはんこが付いた、まだ発注していないものを出す
+    if(state.currentUser===DECISION_VIEWER) decCol = bossDecColHtml();
     {
       var waiting = tasks.filter(function(t){ return isAssignWaiting(t) && !waitIds[t.id]; });
       waiting.forEach(function(t){ waitIds[t.id] = true; });
@@ -6353,9 +6399,9 @@
       var mine = tasks.filter(function(t){
         var st = t.status||"未着手";
         if(waitIds[t.id] || st==="完了") return false;
-        if(t.checker===me) return true;
-        // 担当者のタスクでも、確認者に確認を頼んでいる間（〇〇確認依頼中）は私の担当から外して確認依頼の列に出す
-        return t.assignee===me && !(t.checker && /確認依頼中$/.test(st));
+        // 確認を頼んでいる間（〇〇確認依頼中）は、確認者本人の画面でも担当者の画面でも、私の担当ではなく確認依頼の列に出す
+        if(/確認依頼中$/.test(st)) return false;
+        return t.checker===me || t.assignee===me;
       });
       mine.forEach(function(t){ waitIds[t.id] = true; });
       mine.sort(function(a,b){
@@ -22773,6 +22819,8 @@
       else if(act==="togglereflect") toggleTaskReflect(id);
       else if(act==="toggleask") toggleTaskAskDecision(id);
       else if(act==="quickclose") closeTaskQuick(id);
+      else if(act==="bossordered") toggleOrdered(id);
+      else if(act==="bossskip") skipBossDecision(id);
       else if(act==="toordered") setTaskStatus(id, "発注済み");
       else if(act==="openest"){ var tce = state.tasks.find(function(x){ return x.id===id; }); if(tce && tce.projectId) goToOkaiEstimates(tce.projectId, tce.custEstimate && tce.custEstimate.estId); }
       else if(act==="ordered") toggleTaskOrdered(id);
