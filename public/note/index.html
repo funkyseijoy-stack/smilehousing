@@ -1208,6 +1208,16 @@
     return '<span class="pi">📎</span>';
   }
 
+
+  // スタッフのメッセージの「既読」：お客様が開いた／画面に戻ったときに知らせる（スタッフのログインがある端末からは送らない）
+  var seenPosted = 0;
+  function postSeen(api){
+    try{ if(localStorage.getItem("sumairu_staff_token")) return; }catch(e){}
+    if(!data || !(data.messages||[]).some(function(m){ return !m.fromCustomer; })) return;
+    var now = Date.now(); if(now - seenPosted < 60000) return; seenPosted = now;
+    try{ fetch(api, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ p:P, t:T, action:"seen" }) }); }catch(e){}
+  }
+  document.addEventListener("visibilitychange", function(){ if(document.visibilityState==="visible") setTimeout(function(){ postSeen("/api/note-data"); }, 1500); });
   async function load(){
     if(!P || !T){
       main.innerHTML = '<div class="center">このページは、住まいるハウジングからお送りした<br>専用リンクから開いてください。</div>';
@@ -1225,6 +1235,7 @@
       data = j;
       initSeen();
       document.getElementById("nav").hidden = false;
+      postSeen("/api/note-data");
       // 更新のお知らせ（プッシュ通知）。状態がわかったら描き直す
       if(window.SumaiPush){ try{ SumaiPush.init({p:P, t:T, page:"note"}).then(function(){ mountPush(); }); }catch(e){} }
       render();

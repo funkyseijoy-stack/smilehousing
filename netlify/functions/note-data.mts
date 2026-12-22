@@ -1,5 +1,6 @@
 import type { Context, Config } from "@netlify/functions";
 import { sendNotifyMail } from "../lib/google.mts";
+import { markMessagesRead } from "../lib/msg-read.mts";
 import { getExtras, saveExtras } from "../lib/note-extras.mts";
 import { sendTaskReviewMail } from "../lib/task-mail.mts";
 import { boaxelForNote } from "../lib/boaxel.mts";
@@ -679,6 +680,11 @@ export default async (req: Request, context: Context) => {
       return json({ ok: true, image: imageOf(doc) });
     }
     // 写真を何枚か続けて入れたあと、画面から1回だけ呼ばれる（スタッフへのお知らせメールを1通にまとめるため）
+    // お客様がページを開いた：スタッフのメッセージに既読を付け、スタッフへ知らせる（lib/msg-read.mts）
+    if (body.action === "seen") {
+      const r = await markMessagesRead(store, { ...project, id: projectId }, "note");
+      return json({ ok: true, ...r });
+    }
     if (body.action === "imageAddDone") {
       const count = Math.max(1, Math.min(200, parseInt(String(body.count || "1"), 10) || 1));
       const place = IMAGE_PLACES.includes(String(body.place || "")) ? String(body.place) : "";

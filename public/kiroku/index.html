@@ -194,6 +194,16 @@
   var data = null;
   var rv = { type:"打合せ", dur:120, date:"", start:"", avail:null, loading:false, loaded:false, error:"", booking:false, open:false };
 
+
+  // スタッフのメッセージの「既読」：お客様が開いた／画面に戻ったときに知らせる（スタッフのログインがある端末からは送らない）
+  var seenPosted = 0;
+  function postSeen(api){
+    try{ if(localStorage.getItem("sumairu_staff_token")) return; }catch(e){}
+    if(!data || !(data.messages||[]).some(function(m){ return !m.fromCustomer; })) return;
+    var now = Date.now(); if(now - seenPosted < 60000) return; seenPosted = now;
+    try{ fetch(api, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ p:P, t:T, action:"seen" }) }); }catch(e){}
+  }
+  document.addEventListener("visibilitychange", function(){ if(document.visibilityState==="visible") setTimeout(function(){ postSeen("/api/early-data"); }, 1500); });
   fetch("/api/early-data?p="+encodeURIComponent(P)+"&t="+encodeURIComponent(T), {cache:"no-store"})
     .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j}; }); })
     .then(function(res){
@@ -202,6 +212,7 @@
       if(res.j.view==="note"){ location.replace("/note/?p="+encodeURIComponent(P)+"&t="+encodeURIComponent(T)); return; }
       data = res.j; data.reservations = data.reservations || [];
       initSeen();
+      postSeen("/api/early-data");
       // 更新のお知らせ（プッシュ通知、public/push-client.js）
       if(window.SumaiPush){ try{ SumaiPush.init({p:P, t:T, page:"kiroku"}).then(mountPush); }catch(e){} }
       renderAll();
