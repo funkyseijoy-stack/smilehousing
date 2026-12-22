@@ -5470,7 +5470,7 @@
         (t.fromGmail && t.fromGmail.threadId ? '<button class="btn small" data-taskact="gmailreply" data-id="'+t.id+'" title="届いたメールへの返信を書いて、Gmailの下書きにする（送信はしない）">✉️ Gmailで返信</button>' : '')+
         '<button class="btn small '+(t.ordered?'secondary':'')+'" data-taskact="ordered" data-id="'+t.id+'" title="発注したら押す（社内だけ。もう一度押すと外す）" style="'+(t.ordered?'':'background:#d23c32;border-color:#d23c32;color:#fff;')+'">'+(t.ordered?'🔴 発注済みを外す':'🔴 発注済みのはんこ')+'</button>'+
         (isCustomerTask(t)?'<button class="btn small" data-taskact="custreply" data-id="'+t.id+'" title="お客様のおうちノートのメッセージに返信する">💬 お客様に返信</button>':'')+
-        (canReviewTask(t)?'<button class="btn small" data-taskact="reply" data-id="'+t.id+'" title="答えを書いて担当者へ戻す（対応中へ）">💬 返信して戻す</button><button class="btn small" data-taskact="approve" data-id="'+t.id+'" title="承認して担当者へ進めてもらう（コメントも書けます）">✅ 承認する</button><button class="btn small secondary" data-taskact="reject" data-id="'+t.id+'" title="コメントを付けて担当者へ戻す">↩ 差し戻す</button>':'')+
+        (canReviewTask(t)?'<button class="btn small" data-taskact="reply" data-id="'+t.id+'" title="答えを書いて担当者へ戻す（未着手へ）">💬 返信して戻す</button><button class="btn small" data-taskact="approve" data-id="'+t.id+'" title="承認して担当者へ進めてもらう（コメントも書けます）">✅ 承認する</button><button class="btn small secondary" data-taskact="reject" data-id="'+t.id+'" title="コメントを付けて担当者へ戻す">↩ 差し戻す</button>':'')+
         (!canReviewTask(t) && canCommentBack(t)?'<button class="btn small" data-taskact="commentback" data-id="'+t.id+'" title="コメントを書いて担当者へ戻す（未着手へ）">💬 コメントして戻す</button>':'')+
         (canAssigneeComment(t)?'<button class="btn small secondary" data-taskact="comment" data-id="'+t.id+'" title="コメントを書いて、最後にコメントした人（いなければ作った人）へ知らせる">💬 コメント</button>':'')+
         '<button class="btn small secondary" data-taskact="edit" data-id="'+t.id+'">✏️ 編集</button>'+
@@ -6350,7 +6350,13 @@
     var me = state.currentUser;
     // 担当者で絞り込んでいる間は「私の担当」の列を作らず、すべて進捗の列（社長確認依頼中など）に出す
     if(me && !state.taskAssigneeFilter){
-      var mine = tasks.filter(function(t){ return !waitIds[t.id] && (t.status||"未着手")!=="完了" && (t.assignee===me || t.checker===me); });
+      var mine = tasks.filter(function(t){
+        var st = t.status||"未着手";
+        if(waitIds[t.id] || st==="完了") return false;
+        if(t.checker===me) return true;
+        // 担当者のタスクでも、確認者に確認を頼んでいる間（〇〇確認依頼中）は私の担当から外して確認依頼の列に出す
+        return t.assignee===me && !(t.checker && /確認依頼中$/.test(st));
+      });
       mine.forEach(function(t){ waitIds[t.id] = true; });
       mine.sort(function(a,b){
         var da = (a.hasDeadline && a.deadline) ? a.deadline : "", db = (b.hasDeadline && b.deadline) ? b.deadline : "";
@@ -19643,7 +19649,7 @@
   }
 
   // 確認者の承認／差し戻し。確認者本人（と朋子）だけがボタンを見られる。
-  // 承認→進捗「対応中」、差し戻し→進捗「未着手」。担当者へ通知（サーバー側が review.at の変化を見て送る）。
+  // 承認・返信・差し戻しのどれでも進捗「未着手」へ戻す。担当者へ通知（サーバー側が review.at の変化を見て送る）。
   function canReviewTask(t){
     if(!t || !t.checker || t.status==="完了" || t.private) return false;
     var me = state.currentUser || "";
@@ -19840,20 +19846,20 @@
     var who = t.assignee || t.creator || "担当者";
     var note = await askComment(
       result==="返信" ? "💬 返信して戻す" : (result==="承認" ? "✅ 承認する" : "↩ 差し戻す"),
-      result==="返信" ? "答えを書いてください。"+who+"さんに届き、タスクは「対応中」へ戻ります。" :
-      (result==="承認" ? "コメントがあれば書いてください（空でも承認できます）。タスクは「対応中」へ移ります。" : "差し戻しの理由・コメント（空でも構いません）。タスクは「未着手」へ戻ります。"),
+      result==="返信" ? "答えを書いてください。"+who+"さんに届き、タスクは「未着手」へ戻ります。" :
+      (result==="承認" ? "コメントがあれば書いてください（空でも承認できます）。タスクは「未着手」へ戻ります。" : "差し戻しの理由・コメント（空でも構いません）。タスクは「未着手」へ戻ります。"),
       result==="返信");
     if(note===null) return;
     t = state.tasks.find(function(x){ return x.id===id; }); if(!t) return;
     var entry = { result: result, by: state.currentUser || t.checker, note: note, at: nowIso() };
     t.reviews = taskReviewList(t).concat([entry]);
     t.review = entry;
-    t.status = result==="差し戻し" ? "未着手" : "対応中";
+    t.status = "未着手"; // 確認者から戻ってきたら、承認・返信・差し戻しのどれでも「未着手」へ（担当者が次に動くため）
     t.updatedAt = nowIso(); t.completedAt = null; t.archivedAt = null;
     state.taskOpen = state.taskOpen || {};
     state.taskOpen[t.status] = true;
     render();
-    toast(result==="承認" ? "承認しました（「対応中」へ移しました）" : (result==="返信" ? "返信して"+who+"さんへ戻しました（「対応中」へ移しました）" : "差し戻しました（「未着手」へ移しました）"));
+    toast(result==="承認" ? "承認しました（「未着手」へ戻しました）" : (result==="返信" ? "返信して"+who+"さんへ戻しました（「未着手」へ戻しました）" : "差し戻しました（「未着手」へ戻しました）"));
     await saveDoc("tasks", t.id, t);
     logActivity("タスクを"+result+"しました（"+(t.content||"").slice(0,20)+"）");
   }
