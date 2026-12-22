@@ -3068,6 +3068,7 @@
     try{ localStorage.removeItem(STAFF_TOKEN_KEY); }catch(e){ /* ignore */ }
   }
 
+  function cleanEmail(v){ return String(v||"").replace(/mailto:/gi, "").trim(); }
   async function apiGet(collection){
     var res = await fetch('/api/staff-data?collection='+encodeURIComponent(collection), { headers:{'X-Staff-Token': getStaffToken()} });
     if(res.status===401){
@@ -3077,6 +3078,8 @@
     var j = await res.json();
     var items = j.items||[];
     if(collection!=="activity") items.forEach(function(x){ if(x && x.id!=null){ try{ serverBase[collection+"/"+x.id] = JSON.stringify(x); }catch(e){} } });
+    // 業者のメールに「mailto:」が付いたまま登録されていると、下書きの宛先に入らないので外して使う
+    if(collection==="vendors") items.forEach(function(v){ if(v && v.email) v.email = cleanEmail(v.email); });
     return items;
   }
   // サーバーから受け取ったときの各データの中身（"collection/id"→JSON）。保存するときはここと比べて「変えた項目だけ」を送り、
@@ -16730,7 +16733,7 @@
     var name = document.getElementById("vendorName").value.trim();
     if(!name){ toast("業者名を入力してください"); return; }
     var category = document.getElementById("vendorCategory").value.trim();
-    var email = document.getElementById("vendorEmail").value.trim();
+    var email = cleanEmail(document.getElementById("vendorEmail").value);
     var method = document.getElementById("vendorMethod").value;
     var v = { id:uid("ven"), name:name, category:category, email:email, method:method };
     state.vendors.push(v);
@@ -18245,7 +18248,7 @@
     if(!name){ toast("業者名を入力してください"); return; }
     v.name = name;
     v.category = document.getElementById("venEditCategory").value.trim();
-    v.email = document.getElementById("venEditEmail").value.trim();
+    v.email = cleanEmail(document.getElementById("venEditEmail").value);
     v.method = document.getElementById("venEditMethod").value;
     var vp = document.getElementById("venEditPart"); v.defaultPart = vp ? vp.value : (v.defaultPart||"");
     document.getElementById("venEditModal").hidden = true;

@@ -150,6 +150,8 @@ export default async (req: Request, context: Context) => {
   }
 
   let to: string[] = Array.isArray(body.to) ? body.to : body.to ? [String(body.to)] : [];
+  // 宛先に「mailto:」が付いていると、Gmailが宛先として読めないので外す
+  to = to.map((x) => String(x || "").replace(/mailto:/gi, "").trim()).filter(Boolean);
   let subject = String(body.subject || "");
   const replyThreadId = typeof body.replyThreadId === "string" && /^[A-Za-z0-9]{6,40}$/.test(body.replyThreadId) ? body.replyThreadId : "";
   const mailBody = String(body.body || "");

@@ -2479,10 +2479,22 @@ function homeHtml(){ return homeParts().main; }
       '<p class="plead">こちらから、決定・変更のご依頼ができます。</p><div class="pcards">'+cards.join("")+'</div>';
   }
   // ---- ホームの「ご確認ください」：決定ボタンを出しているカードのうち、まだ検討中のもの ----
+  // 記録全体と「この行をお客様に決定してもらう」の行の両方に決定ボタンがあると、同じお願いが2枚出るので1つにする。
+  // ふつうは行のカードだけ。行に付いていない図面が記録にあるときは、図面が見えるよう記録のカードだけ。記録全体にお返事があれば行は出さない。
+  function askDup(c, x){
+    if(x.type!=="note" || !x.id) return false;
+    var same = catAllItems(c).filter(function(y){ return y.type==="note" && y.id===x.id && y.showDecide; });
+    var whole = same.find(function(y){ return !y.lineCard && !y.partial; }), lines = same.filter(function(y){ return y.lineCard; });
+    if(!whole || !lines.length) return false;
+    var urls = {}; lines.forEach(function(l){ (l.files||[]).forEach(function(f){ urls[f.url] = 1; }); });
+    var useWhole = (whole.files||[]).some(function(f){ return !urls[f.url]; });
+    if(x===whole) return !useWhole;
+    return useWhole || (whole.cardStatus||"検討中")!=="検討中" || !!chgDone(c, whole);
+  }
   function askItems(){
     var a = [];
     (data.categories||[]).forEach(function(c){
-      catAllItems(c).forEach(function(x){ if(x.showDecide && !x.homeHide && (x.cardStatus||"検討中")==="検討中" && !chgDone(c, x)) a.push({c:c, x:x, at:String(x.at||x.date||"")}); });
+      catAllItems(c).forEach(function(x){ if(x.showDecide && !x.homeHide && (x.cardStatus||"検討中")==="検討中" && !chgDone(c, x) && !askDup(c, x)) a.push({c:c, x:x, at:String(x.at||x.date||"")}); });
     });
     a.sort(function(p,q){ return (Date.parse(q.at)||0) - (Date.parse(p.at)||0); });
     return a;
