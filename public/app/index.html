@@ -6395,9 +6395,9 @@
       }
     }
     // 私の担当：ログインしている人が担当・確認者の、完了でないタスク（進捗の列には出さない）
-    var me = state.currentUser;
-    // 担当者で絞り込んでいる間は「私の担当」の列を作らず、すべて進捗の列（社長確認依頼中など）に出す
-    if(me && !state.taskAssigneeFilter){
+    // 「担当」で人を選んでいる間は、その人の「私の担当」と同じ決まりで「〇〇さんの担当」の列を出す（担当未設定のときは出さない）
+    var me = state.taskAssigneeFilter || state.currentUser;
+    if(me && me!=="__none"){
       var mine = tasks.filter(function(t){
         var st = t.status||"未着手";
         if(waitIds[t.id] || st==="完了") return false;
@@ -6416,7 +6416,7 @@
         return (b.createdAt||"").localeCompare(a.createdAt||"");
       });
       mineCol = '<div class="kcol kmine" style="--sc:#2f7d5b">'+
-        '<div class="khead"><span class="kandot" style="background:#2f7d5b"></span><span>🙋 私の担当</span><span class="kn tabular">'+mine.length+'</span></div>'+
+        '<div class="khead"><span class="kandot" style="background:#2f7d5b"></span><span>🙋 '+(me===state.currentUser ? "私" : escapeHtml(me)+(/^(社長|所長)$/.test(me) ? "" : "さん"))+'の担当</span><span class="kn tabular">'+mine.length+'</span></div>'+
         '<div class="kbody">'+(mine.length ? '<div class="klist">'+mine.map(function(t){
           var st = t.status||"未着手";
           var role = t.assignee===me ? "" : "（確認者）";
@@ -6424,7 +6424,7 @@
         }).join("")+'</div>' : '<div class="kempty">いまはありません</div>')+'</div></div>';
     }
     if(state.currentProjectId) setTimeout(renderProjectTasks, 0);
-    wrap.innerHTML = waitCol + sendCol + decCol + mineCol + taxCol + STATUS_ORDER.map(function(status){
+    wrap.innerHTML = (state.taskAssigneeFilter ? mineCol + waitCol + sendCol + decCol : waitCol + sendCol + decCol + mineCol) + taxCol + STATUS_ORDER.map(function(status){
       var rows = tasks.filter(function(t){ return (t.status||"未着手")===status && !waitIds[t.id]; });
       var body;
       if(status==="完了" && rows.length){
@@ -22927,7 +22927,7 @@
       renderKanban();
     });
     document.getElementById("taskKindFilter").addEventListener("change", function(){ state.taskKindFilter = this.value || null; renderKanban(); });
-    document.getElementById("taskAssigneeFilter").addEventListener("change", function(){ state.taskAssigneeFilter = this.value || null; renderKanban(); });
+    document.getElementById("taskAssigneeFilter").addEventListener("change", function(){ state.taskAssigneeFilter = this.value || null; renderKanban(); document.getElementById("kanbanWrap").scrollLeft = 0; });
     document.getElementById("taskFilterReset").addEventListener("click", function(){
       state.taskFolderFilter = null; state.taskProjectFilter = null; state.taskStatusFilter = null; state.taskKindFilter = null; state.taskAssigneeFilter = null; state.taskDeptFilter = null;
       renderKanban();
