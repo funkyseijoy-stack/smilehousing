@@ -463,7 +463,7 @@
   .cdlist{ display:flex; flex-direction:column; gap:10px; margin-bottom:6px; }
   .cditem{ display:flex; gap:12px; align-items:flex-start; border:1px solid var(--border); border-radius:12px; padding:10px 12px; background:#fffaf8; }
   .cdstamp{ flex-shrink:0; width:48px; height:48px; border:2.5px solid #d23c32; border-radius:50%; color:#d23c32; display:flex; flex-direction:column; align-items:center; justify-content:center; transform:rotate(-12deg); font-weight:900; font-size:.85rem; line-height:1; font-family:"Hiragino Mincho ProN","Yu Mincho",serif; }
-  .cdstamp.ord{ border-color:#2e8b57; color:#2e8b57; }
+  .cdstamp.ord{ border-color:#2e8b57; color:#2e8b57; width:64px; height:64px; line-height:1.1; }
   .cdstamp.ord small{ border-top-color:#2e8b57; }
   .kancard{ position:relative; }
   .kc-stamps{ position:absolute; right:42px; top:50%; margin-top:-28px; display:flex; gap:2px; pointer-events:none; z-index:1; }
@@ -939,6 +939,7 @@
   .ktaxsec{ margin-block-end:12px; }
   .kbdg + .kbdg{margin-block-start:16px;}
   .kbdhead{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; margin-block-end:8px; border-radius:8px; background:#d23c32; color:#fff; font-weight:700;}
+  .bossdone .cditem{background:#f3faf5; border-color:#a9d3b8;}
   .kbdhead .kn{color:#fff; margin:0; white-space:nowrap;}
   .ktaxhead{ display:flex; align-items:center; gap:6px; font-weight:700; font-size:.9rem; color:#2f5592; background:#e8eff9; border-radius:8px; padding:4px 10px; margin-block-end:6px; }
   .ktaxhead .kn{ margin-inline-start:auto; color:#2f5592; }
@@ -6252,42 +6253,53 @@
       }else apply(null);
     }
   }
-  // 🔴 決定したもの（社長の画面と、担当で社長を選んだときだけ・注文の元にする一覧）：お客様・スタッフの「決定」のはんこ（noteDecisions）のうち、まだ発注していないもの。
+  // 🔴 決定したもの（社長の画面と、担当で社長を選んだときだけ・注文の元にする一覧）：お客様・スタッフの「決定」のはんこ（noteDecisions）。発注したものも「発注済み」のはんこ付きで残す（完工・保存した案件は出さない）。
   // 「✅ 仮決定」は入れない。「🟢 発注しました」＝発注済みのはんこ（toggleOrdered）、「注文なし」＝orderSkip（そのあと決定し直されたらまた出す）。
   var DECISION_VIEWER = "社長";
+  // 発注済みか（この決定のはんこ、またはホームのカードで先に「発注済み」にしたもの）。{at, taskId} か null
+  function bossOrderedOf(d){
+    if(d.ordered) return { at:d.ordered.at||"" };
+    var t = state.tasks.find(function(x){ return !x.deletedAt && x.custDecided && x.custDecided.decisionId===d.id; });
+    if(!t || !(t.ordered || t.status==="発注済み")) return null;
+    return { at:(t.ordered && t.ordered.at) || t.updatedAt || "", taskId: t.ordered ? t.id : "" , byTask:true };
+  }
   function bossDecisions(){
     return (state.noteDecisions||[]).filter(function(d){
-      if(!d || d.deletedAt || d.status!=="決定" || !d.cardKey || d.ordered) return false;
+      if(!d || d.deletedAt || d.status!=="決定" || !d.cardKey) return false;
       if(d.orderSkip && String(d.orderSkip.at||"") >= String(d.decidedAt||"")) return false;
       var p = projectById(d.projectId); if(!p || p.deletedAt || p.finishedAt) return false;
       if(state.taskDeptFilter && deptOfProject(p)!==state.taskDeptFilter) return false;
       if(state.taskProjectFilter && p.id!==state.taskProjectFilter) return false;
-      // ホームのカードで先に「発注済み」にしたもの
-      var t = state.tasks.find(function(x){ return !x.deletedAt && x.custDecided && x.custDecided.decisionId===d.id; });
-      return !(t && (t.ordered || t.status==="発注済み"));
+      return true;
     }).sort(function(a,b){ return String(b.decidedAt||"").localeCompare(String(a.decidedAt||"")); });
   }
   function bossDecColHtml(){
-    var list = bossDecisions();
-    // 案件ごとにまとめて縦に並べる（案件はいちばん新しい決定がある順、中は決定の新しい順）
+    var list = bossDecisions(), od = {};
+    list.forEach(function(d){ od[d.id] = bossOrderedOf(d); });
+    var waitN = function(arr){ return arr.filter(function(d){ return !od[d.id]; }).length; };
+    // 案件ごとにまとめて縦に並べる（案件はいちばん新しい決定がある順、中は未発注が先・発注済みが後で、それぞれ決定の新しい順）
     var groups = [], gm = {};
     list.forEach(function(d){ var g = gm[d.projectId]; if(!g){ g = gm[d.projectId] = {pid:d.projectId, list:[]}; groups.push(g); } g.list.push(d); });
+    groups.forEach(function(g){ g.list = g.list.filter(function(d){ return !od[d.id]; }).concat(g.list.filter(function(d){ return od[d.id]; })); });
     var cardHtml = function(d){
       var p = projectById(d.projectId), di = decisionInfo(d), text = String(di.text || d.label || "").trim();
-      return '<div class="kwaititem"><div class="cditem"><div class="cdbody">'+
+      var o = od[d.id];
+      return '<div class="kwaititem'+(o?' bossdone':'')+'"><div class="cditem"><div class="cdbody">'+
         '<div class="cdname">'+escapeHtml(noteDecisionName(p, d).replace(/「.*」$/, ""))+'</div>'+
         (text ? '<div class="cdtext">'+escapeHtml(text)+'</div>' : '')+
         fileThumbRowHtml(di.files, 64)+
         '<div class="muted" style="font-size:.85rem; margin-top:4px;">決めた人：'+escapeHtml(d.by||"お客様")+'</div>'+
-        '</div><div class="cdstamp">決定<small>'+escapeHtml(mdOf(d.decidedAt))+'</small></div></div>'+
-        '<button type="button" class="btn small kassignbtn" data-taskact="bossordered" data-id="'+escapeHtml(d.id)+'">🟢 発注しました</button>'+
-        '<button type="button" class="btn small secondary kassignbtn" data-taskact="bossskip" data-id="'+escapeHtml(d.id)+'">注文なし（一覧から消す）</button></div>';
+        '</div><div class="cdstamps"><div class="cdstamp">決定<small>'+escapeHtml(mdOf(d.decidedAt))+'</small></div>'+
+        (o ? '<div class="cdstamp ord">発注<br>済み<small>'+escapeHtml(o.at ? mdOf(o.at) : "")+'</small></div>' : '')+'</div></div>'+
+        (o ? (o.byTask && !o.taskId ? '' : '<button type="button" class="btn small secondary kassignbtn" data-taskact="'+(o.taskId?'ordered':'bossordered')+'" data-id="'+escapeHtml(o.taskId||d.id)+'">発注済みを外す</button>')
+           : '<button type="button" class="btn small kassignbtn" data-taskact="bossordered" data-id="'+escapeHtml(d.id)+'">🟢 発注しました</button>'+
+             '<button type="button" class="btn small secondary kassignbtn" data-taskact="bossskip" data-id="'+escapeHtml(d.id)+'">注文なし（一覧から消す）</button>')+'</div>';
     };
     var body = groups.map(function(g){
       var p = projectById(g.pid), cu = p.customer ? p.customer+(/様$/.test(p.customer) ? "" : "様") : "";
-      return '<div class="kbdg"><div class="kbdhead"><span>'+escapeHtml(p.name || cu)+'</span><span class="kn tabular">'+g.list.length+'件</span></div><div class="klist">'+g.list.map(cardHtml).join("")+'</div></div>';
+      return '<div class="kbdg"><div class="kbdhead"><span>'+escapeHtml(p.name || cu)+'</span><span class="kn tabular">'+(waitN(g.list) ? '未発注 '+waitN(g.list)+'件' : 'すべて発注済み')+'</span></div><div class="klist">'+g.list.map(cardHtml).join("")+'</div></div>';
     }).join("");
-    return '<div class="kcol kbossdec" style="--sc:#d23c32"><div class="khead"><span class="kandot" style="background:#d23c32"></span><span>🔴 決定したもの（未発注）</span><span class="kn tabular">'+list.length+'</span></div>'+
+    return '<div class="kcol kbossdec" style="--sc:#d23c32"><div class="khead"><span class="kandot" style="background:#d23c32"></span><span>🔴 決定したもの</span><span class="kn tabular">未発注 '+waitN(list)+'</span></div>'+
       '<div class="kbody">'+(list.length ? body : '<div class="kempty">いまはありません</div>')+'</div></div>';
   }
   async function skipBossDecision(did){
