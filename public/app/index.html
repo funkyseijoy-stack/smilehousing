@@ -937,6 +937,9 @@
   .kcr-h{ font-size:.85rem; font-weight:700; color:#2f5c3e; }
   .kcr-b{ font-size:.9rem; white-space:pre-wrap; }
   .ktaxsec{ margin-block-end:12px; }
+  .kbdg + .kbdg{margin-block-start:16px;}
+  .kbdhead{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; margin-block-end:8px; border-radius:8px; background:#d23c32; color:#fff; font-weight:700;}
+  .kbdhead .kn{color:#fff; margin:0; white-space:nowrap;}
   .ktaxhead{ display:flex; align-items:center; gap:6px; font-weight:700; font-size:.9rem; color:#2f5592; background:#e8eff9; border-radius:8px; padding:4px 10px; margin-block-end:6px; }
   .ktaxhead .kn{ margin-inline-start:auto; color:#2f5592; }
   .ktaxmore > summary{ cursor:pointer; font-size:.85rem; font-weight:700; color:var(--muted); padding:4px 2px; }
@@ -4258,21 +4261,23 @@
   // 作成者が入っていない古いタスクは、朋子と、担当・確認者になっている人にだけ見える。名前が未選択の端末は絞らない。
   var TASK_ADMIN = "朋子";
   // 税理士（青田さん）からの依頼：青田さんのメールから来たタスク、またはタスクの「税理士からの依頼」にチェックしたもの。
-  // 社長・山本・朋子の画面の「🧾 税理士（青田さん）から」の列にまとめる（ほかの人には、本人が担当・確認者のものしか見えない）
+  // 渡邊以外の全員の画面の「🧾 税理士（青田さん）から」の列にまとめる（渡邊には、本人が担当・確認者のものしか見えない）
   var TAX_EMAIL = "aota.masayuki@tkcnf.or.jp";
-  var TAX_VIEWERS = ["社長","山本","朋子"];
   function isTaxTask(t){
     if(!t) return false;
     if(t.taxReq===true) return true;
     if(t.taxReq===false) return false;
     return !!(t.fromGmail && String(t.fromGmail.from||"").toLowerCase().indexOf(TAX_EMAIL)>=0);
   }
-  function canSeeTax(name){ return !name || TAX_VIEWERS.indexOf(name)>=0; }
-  function taskVisibleToMe(t){
-    var me = state.currentUser;
+  function canSeeTax(name){ return !/^渡[邊辺邉]/.test(String(name||"")); }
+  // ホームのタスク（進捗ごと）で「担当」に選んだ人（＝その人の画面として出す）。選んでいない・「担当未設定」・案件ごと表示のときは空
+  function kanViewAs(){ var a = state.taskAssigneeFilter; return a && a!=="__none" && kanView()!=="project" ? a : ""; }
+  // as：その人の画面として見えるか（省くとログインしている本人）
+  function taskVisibleToMe(t, as){
+    var me = as || state.currentUser;
     if(isTaxTask(t) && !canSeeTax(me) && t.assignee!==me && t.checker!==me) return false;
     if(!me || me===TASK_ADMIN) return true;
-    if(isAssignWaiting(t)) return true; // 割り振り待ち（担当者なし）は全員に見せる
+    if(isTaxTask(t) && canSeeTax(me)) return true; // 税理士（青田さん）の分は、見える人全員に全部見せる
     return t.creator===me || t.assignee===me || t.checker===me;
   }
   // 「案件ごと」表示・案件の「タスク」タブでは、全員に全部のタスクを見せる（税理士の分の見える人の制限と「自分だけのタスク」は従来どおり）
@@ -4400,10 +4405,10 @@
       return KEEP_DONE_EXCLUDE_DEPTS.indexOf(deptOfProject(p))<0;
     });
   }
-  function liveTasks(projectView){
+  function liveTasks(projectView, as){
     return state.tasks.filter(function(t){
       if(t.deletedAt) return false;
-      if(!(projectView ? taskVisibleInProjectView(t) : taskVisibleToMe(t))) return false;
+      if(!(projectView ? taskVisibleInProjectView(t) : taskVisibleToMe(t, as))) return false;
       if(t.archivedAt) return false; // アーカイブ済みは案件の「タスク履歴」で見る
       // 「自分だけのタスク」は作成した本人以外には見せない
       if(t.private && t.creator && t.creator!==state.currentUser) return false;
@@ -5268,7 +5273,7 @@
     var h = 0; String(name||"").split("").forEach(function(c){ h = (h*31 + c.charCodeAt(0)) >>> 0; }); return AV_COLORS[h % AV_COLORS.length]; }
   function renderTaskFilters(){
     var isAdmin = !state.currentUser || state.currentUser===TASK_ADMIN;
-    var all = liveTasks();
+    var all = liveTasks(false, isAdmin ? kanViewAs() : "");
     // 部門
     var dsel = document.getElementById("taskDeptFilter");
     if(dsel){
@@ -6247,10 +6252,9 @@
       }else apply(null);
     }
   }
-  // 🔴 決定したもの（社長の画面だけ・注文の元にする一覧）：お客様・スタッフの「決定」のはんこ（noteDecisions）のうち、まだ発注していないもの。
+  // 🔴 決定したもの（社長の画面と、担当で社長を選んだときだけ・注文の元にする一覧）：お客様・スタッフの「決定」のはんこ（noteDecisions）のうち、まだ発注していないもの。
   // 「✅ 仮決定」は入れない。「🟢 発注しました」＝発注済みのはんこ（toggleOrdered）、「注文なし」＝orderSkip（そのあと決定し直されたらまた出す）。
   var DECISION_VIEWER = "社長";
-  var BOSS_DEC_LIMIT = 5;
   function bossDecisions(){
     return (state.noteDecisions||[]).filter(function(d){
       if(!d || d.deletedAt || d.status!=="決定" || !d.cardKey || d.ordered) return false;
@@ -6264,12 +6268,13 @@
     }).sort(function(a,b){ return String(b.decidedAt||"").localeCompare(String(a.decidedAt||"")); });
   }
   function bossDecColHtml(){
-    var list = bossDecisions(), all = !!(state.kanShowAll && state.kanShowAll.__bossdec);
-    var body = (all ? list : list.slice(0, BOSS_DEC_LIMIT)).map(function(d){
+    var list = bossDecisions();
+    // 案件ごとにまとめて縦に並べる（案件はいちばん新しい決定がある順、中は決定の新しい順）
+    var groups = [], gm = {};
+    list.forEach(function(d){ var g = gm[d.projectId]; if(!g){ g = gm[d.projectId] = {pid:d.projectId, list:[]}; groups.push(g); } g.list.push(d); });
+    var cardHtml = function(d){
       var p = projectById(d.projectId), di = decisionInfo(d), text = String(di.text || d.label || "").trim();
-      var name = p.customer ? p.customer+(/様$/.test(p.customer) ? "" : "様") : (p.name||"");
       return '<div class="kwaititem"><div class="cditem"><div class="cdbody">'+
-        '<div class="cdname">'+escapeHtml(name)+(p.customer && p.name ? '<span class="muted" style="font-weight:400;">（'+escapeHtml(p.name)+'）</span>' : '')+'</div>'+
         '<div class="cdname">'+escapeHtml(noteDecisionName(p, d).replace(/「.*」$/, ""))+'</div>'+
         (text ? '<div class="cdtext">'+escapeHtml(text)+'</div>' : '')+
         fileThumbRowHtml(di.files, 64)+
@@ -6277,10 +6282,13 @@
         '</div><div class="cdstamp">決定<small>'+escapeHtml(mdOf(d.decidedAt))+'</small></div></div>'+
         '<button type="button" class="btn small kassignbtn" data-taskact="bossordered" data-id="'+escapeHtml(d.id)+'">🟢 発注しました</button>'+
         '<button type="button" class="btn small secondary kassignbtn" data-taskact="bossskip" data-id="'+escapeHtml(d.id)+'">注文なし（一覧から消す）</button></div>';
+    };
+    var body = groups.map(function(g){
+      var p = projectById(g.pid), cu = p.customer ? p.customer+(/様$/.test(p.customer) ? "" : "様") : "";
+      return '<div class="kbdg"><div class="kbdhead"><span>'+escapeHtml(p.name || cu)+'</span><span class="kn tabular">'+g.list.length+'件</span></div><div class="klist">'+g.list.map(cardHtml).join("")+'</div></div>';
     }).join("");
     return '<div class="kcol kbossdec" style="--sc:#d23c32"><div class="khead"><span class="kandot" style="background:#d23c32"></span><span>🔴 決定したもの（未発注）</span><span class="kn tabular">'+list.length+'</span></div>'+
-      '<div class="kbody">'+(list.length ? '<div class="klist">'+body+'</div>' : '<div class="kempty">いまはありません</div>')+
-      (list.length>BOSS_DEC_LIMIT ? '<button type="button" class="kmore" data-kanshowall="__bossdec">'+(all ? '少なく表示 ▴' : 'ほか '+(list.length-BOSS_DEC_LIMIT)+'件 ▾')+'</button>' : '')+'</div></div>';
+      '<div class="kbody">'+(list.length ? body : '<div class="kempty">いまはありません</div>')+'</div></div>';
   }
   async function skipBossDecision(did){
     var d = (state.noteDecisions||[]).find(function(x){ return x.id===did; }); if(!d) return;
@@ -6294,18 +6302,20 @@
   function renderKanban(){
     var wrap = document.getElementById("kanbanWrap");
     renderTaskFilters();
+    // 「担当」で人を選ぶと、その人がログインしたときと同じ画面（見えるタスク・列・並び）にする。カードのボタンは操作している本人のまま
+    var viewAs = kanViewAs(), viewer = viewAs || state.currentUser;
     var passFilter = function(t){
       if(state.taskDeptFilter && deptOfTask(t)!==state.taskDeptFilter) return false;
       if(state.taskProjectFilter==="__none" && t.projectId) return false;
       if(state.taskProjectFilter && state.taskProjectFilter!=="__none" && t.projectId!==state.taskProjectFilter) return false;
       if(state.taskAssigneeFilter==="__none" && t.assignee) return false;
-      if(state.taskAssigneeFilter && state.taskAssigneeFilter!=="__none" && t.assignee!==state.taskAssigneeFilter && t.checker!==state.taskAssigneeFilter && t.creator!==state.taskAssigneeFilter && t.instructor!==state.taskAssigneeFilter) return false; // 担当・確認者に加えて、その人が作った／指示したタスクも出す（社長に確認を頼んだタスクなど）
+      if(!viewAs && state.taskAssigneeFilter && state.taskAssigneeFilter!=="__none" && t.assignee!==state.taskAssigneeFilter && t.checker!==state.taskAssigneeFilter && t.creator!==state.taskAssigneeFilter && t.instructor!==state.taskAssigneeFilter) return false; // 担当・確認者に加えて、その人が作った／指示したタスクも出す（「案件ごと」表示のときだけ。「進捗ごと」はその人の画面をそのまま出す）
       if(state.taskKindFilter==="vendor") return !!t.requestTo;
       if(state.taskKindFilter==="internal") return !t.requestTo;
       if(state.taskKindFilter==="check") return !!t.checker;
       return true;
     };
-    var tasks = liveTasks().filter(passFilter);
+    var tasks = liveTasks(false, viewAs).filter(passFilter);
     state.kanShowAll = state.kanShowAll || {};
     var scrollL = wrap.scrollLeft;
     kanSyncViewSw();
@@ -6315,10 +6325,10 @@
       if(state.currentProjectId) renderProjectTasks();
       return;
     }
-    // 担当の割り振り待ち（全員の画面）：担当者のいない・自分だけでない・完了でないタスクを、ボードの先頭の列にまとめる
+    // 担当の割り振り待ち（朋子の画面だけ）：担当者のいない・自分だけでない・完了でないタスクを、ボードの先頭の列にまとめる
     var waitIds = {}, waitCol = "", mineCol = "", taxCol = "";
     // 🧾 税理士（青田さん）から：未着手／着手／完了を縦に並べる（この列のタスクはほかの列には出さない）
-    if(canSeeTax(state.currentUser)){
+    if(canSeeTax(viewer)){
       var taxAll = tasks.filter(isTaxTask);
       taxAll.forEach(function(t){ waitIds[t.id] = true; });
       var since = Date.now() - 60*86400000;
@@ -6358,8 +6368,9 @@
     var decCol = "";
     tasks.forEach(function(t){ if(isDecTask(t)) waitIds[t.id] = true; });
     // 社長の画面だけ：決定のはんこが付いた、まだ発注していないものを出す
-    if(state.currentUser===DECISION_VIEWER) decCol = bossDecColHtml();
-    {
+    if(viewer===DECISION_VIEWER) decCol = bossDecColHtml();
+    // 割り振り待ちは朋子の画面だけ（ほかの人には、自分が作った担当者なしのタスクだけが進捗の列に出る）
+    if(viewer===TASK_ADMIN){
       var waiting = tasks.filter(function(t){ return isAssignWaiting(t) && !waitIds[t.id]; });
       waiting.forEach(function(t){ waitIds[t.id] = true; });
       waiting.sort(function(a,b){ return (b.createdAt||"").localeCompare(a.createdAt||""); });
@@ -6378,7 +6389,7 @@
     }
     // 📤 お客様に送る？（朋子の画面）：Gmailのタスクをほかの人が処理したあとに自動でできる確認のタスク
     var sendCol = "";
-    if(state.currentUser===TASK_ADMIN){
+    if(viewer===TASK_ADMIN){
       var scs = tasks.filter(function(t){ return isSendCheck(t) && !waitIds[t.id] && (t.status||"未着手")!=="完了"; });
       scs.forEach(function(t){ waitIds[t.id] = true; });
       scs.sort(function(a,b){ return (b.createdAt||"").localeCompare(a.createdAt||""); });
@@ -6396,8 +6407,8 @@
     }
     // 私の担当：ログインしている人が担当・確認者の、完了でないタスク（進捗の列には出さない）
     // 「担当」で人を選んでいる間は、その人の「私の担当」と同じ決まりで「〇〇さんの担当」の列を出す（担当未設定のときは出さない）
-    var me = state.taskAssigneeFilter || state.currentUser;
-    if(me && me!=="__none"){
+    var me = state.taskAssigneeFilter==="__none" ? "" : viewer;
+    if(me){
       var mine = tasks.filter(function(t){
         var st = t.status||"未着手";
         if(waitIds[t.id] || st==="完了") return false;
@@ -6424,7 +6435,7 @@
         }).join("")+'</div>' : '<div class="kempty">いまはありません</div>')+'</div></div>';
     }
     if(state.currentProjectId) setTimeout(renderProjectTasks, 0);
-    wrap.innerHTML = (state.taskAssigneeFilter ? mineCol + waitCol + sendCol + decCol : waitCol + sendCol + decCol + mineCol) + taxCol + STATUS_ORDER.map(function(status){
+    wrap.innerHTML = decCol + waitCol + sendCol + mineCol + taxCol + STATUS_ORDER.map(function(status){
       var rows = tasks.filter(function(t){ return (t.status||"未着手")===status && !waitIds[t.id]; });
       var body;
       if(status==="完了" && rows.length){
