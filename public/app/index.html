@@ -4291,6 +4291,17 @@
   // 担当者なしでも「📁 案件に登録」したタスク（projAssigned）は割り振り待ちから外す（案件の「タスク」タブで見る）
   // 確認者を選んで「〇〇確認依頼中」に入っているタスクは、担当者がいなくても割り振り待ちにしない（確認依頼の列に出す）
   function isAssignWaiting(t){ return !!t && !t.assignee && !t.private && !t.projAssigned && (t.status||"未着手")!=="完了" && !(t.checker && /確認依頼中$/.test(t.status||"")); }
+  // 「⏳ 見積もり待ち」の列に入れる業者のカード：未着手・対応中で、まだ届いていない依頼があるもの
+  function isQuoteWaiting(t){
+    if(!t || !t.vendorCard || t.deletedAt || ["未着手","対応中"].indexOf(t.status||"未着手")<0) return false;
+    return estReqReqs(t).some(function(r){ return !estReqDone(r); });
+  }
+  // 返信・書類・ダウンロードのリンクが届いていて、こちらの番になっているか
+  function quoteArrived(t){ return vcNextSteps(t).some(function(s){ return ["📥","🔗","✉️"].indexOf(s.i)>=0; }); }
+  // いちばん長く待っている依頼の日数（まだ依頼していないだけなら -1）
+  function quoteWaitDays(t){
+    return estReqReqs(t).reduce(function(m, r){ var d = estReqDone(r) ? null : daysSince(r.requestedAt); return d===null || isNaN(d) ? m : Math.max(m, d); }, -1);
+  }
   // 担当者を決めずに、タスクを案件に登録する（割り振り待ちから外れて、その案件の「タスク」タブの未着手へ）
   function projectTaskQuick(id){
     var t = state.tasks.find(function(x){ return x.id===id; }); if(!t) return;
@@ -6381,9 +6392,26 @@
     tasks.forEach(function(t){ if(isDecTask(t)) waitIds[t.id] = true; });
     // 社長の画面だけ：決定のはんこが付いた、まだ発注していないものを出す
     if(viewer===DECISION_VIEWER) decCol = bossDecColHtml();
-    // 割り振り待ちは朋子の画面だけ（ほかの人には、自分が作った担当者なしのタスクだけが進捗の列に出る）
+    // ⏳ 見積もり待ち：依頼した見積・変更がまだ全部届いていない業者のカードを、担当者に関係なくここだけにまとめる（返信・書類が届いたものが上、あとは待っている日数の長い順）
+    var quoteCol = "", qWait = tasks.filter(function(t){ return !waitIds[t.id] && isQuoteWaiting(t); }).map(function(t){
+      return { t:t, got:quoteArrived(t), days:quoteWaitDays(t) };
+    });
+    qWait.forEach(function(x){ waitIds[x.t.id] = true; });
+    qWait.sort(function(a,b){
+      if(a.got!==b.got) return a.got ? -1 : 1;
+      if(a.days!==b.days) return b.days - a.days;
+      return (a.t.createdAt||"").localeCompare(b.t.createdAt||"");
+    });
+    if(qWait.length){
+      quoteCol = '<div class="kcol kquote" style="--sc:#d9822b">'+
+        '<div class="khead"><span class="kandot" style="background:#d9822b"></span><span>⏳ 見積もり待ち</span><span class="kn tabular">'+qWait.length+'</span></div>'+
+        '<div class="kbody"><div class="klist">'+qWait.map(function(x){
+          return '<div class="kwaititem">'+(x.got ? '<div class="kmst"><span class="kmstpill" style="--c:#2f7d5b">📥 届きました</span></div>' : '')+kanCardHtml(x.t, x.t.status||"未着手")+'</div>';
+        }).join("")+'</div></div></div>';
+    }
+    // 割り振り待ちは朋子の画面だけ（ほかの人には、自分が作った担当者なしのタスクだけが進捗の列に出る）。業者のカードは入れない
     if(viewer===TASK_ADMIN){
-      var waiting = tasks.filter(function(t){ return isAssignWaiting(t) && !waitIds[t.id]; });
+      var waiting = tasks.filter(function(t){ return isAssignWaiting(t) && !waitIds[t.id] && !t.vendorCard; });
       waiting.forEach(function(t){ waitIds[t.id] = true; });
       waiting.sort(function(a,b){ return (b.createdAt||"").localeCompare(a.createdAt||""); });
       if(waiting.length){
@@ -6426,6 +6454,7 @@
         if(waitIds[t.id] || st==="完了") return false;
         // 確認を頼んでいる間（〇〇確認依頼中）は、確認者本人の画面でも担当者の画面でも、私の担当ではなく確認依頼の列に出す
         if(/確認依頼中$/.test(st)) return false;
+        if(t.vendorCard && st==="発注済み") return false; // 発注した業者のカードは「発注済み」の列へ
         return t.checker===me || t.assignee===me;
       });
       mine.forEach(function(t){ waitIds[t.id] = true; });
@@ -6447,7 +6476,7 @@
         }).join("")+'</div>' : '<div class="kempty">いまはありません</div>')+'</div></div>';
     }
     if(state.currentProjectId) setTimeout(renderProjectTasks, 0);
-    wrap.innerHTML = decCol + waitCol + sendCol + mineCol + taxCol + STATUS_ORDER.map(function(status){
+    wrap.innerHTML = decCol + waitCol + sendCol + mineCol + quoteCol + taxCol + STATUS_ORDER.map(function(status){
       var rows = tasks.filter(function(t){ return (t.status||"未着手")===status && !waitIds[t.id]; });
       var body;
       if(status==="完了" && rows.length){
