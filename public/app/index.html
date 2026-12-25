@@ -14694,9 +14694,15 @@
     var vendorIds = await new Promise(function(res){ askVendorForBadge(res); });
     if(vendorIds===null) return;
     if(!vendorIds.length){ toast("依頼先の業者を1社以上選んでください"); return; }
-    var assignee = await new Promise(function(res){ askAssignee(res); });
-    if(assignee===null) return;
-    var part = await new Promise(function(res){ askSpecPart(res); });
+    // 担当者は聞かない（見積依頼のタスクは操作した本人の担当になる）。部位は記録に付いていればそれを使い、無いときだけ聞く
+    var part = null;
+    if(note.specPart && note.specPart.scope){
+      part = Object.assign({}, note.specPart);
+      var pInfo = partInfo(part);
+      part.label = pInfo ? pInfo.text : (part.label||"");
+    }else{
+      part = await new Promise(function(res){ askSpecPart(res, pid1); });
+    }
     if(!part){ toast("部位が選択されなかったため、作成を中止しました"); return; }
     var vendors = vendorIds.map(function(id){ return vendorById(id); }).filter(Boolean);
     if(!vendors.length){ toast("業者が見つかりませんでした"); return; }
